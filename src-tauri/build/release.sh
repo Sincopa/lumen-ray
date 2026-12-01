@@ -4,16 +4,20 @@
 # GitHub builds Windows and macOS, but the Android APKs are built and signed
 # here: the release workflow only verifies the APKs already attached to the
 # draft release (android.yml, `prebuilt`). A tag pushed before that fails the
-# Android job, so this script keeps the order:
+# Android job, and so does a check that fails only on macOS, which this
+# Windows machine cannot run. So this script keeps the order:
 #   1. checks like CI: Rust tests and clippy on CI's toolchain, frontend checks
 #   2. bumps the version and commits it
-#   3. builds and signs the APKs and checks the version inside each one
-#   4. pushes main and attaches the APKs to the draft release
-#   5. pushes the tag, which starts the release workflow
+#   3. pushes main and starts the CI checks on GitHub (verify.yml: macOS and
+#      Windows), which run while
+#   4. the APKs are built and signed here, with the version inside each checked
+#   5. waits for those checks to pass, then attaches the APKs to the draft
+#   6. pushes the tag, which starts the release workflow
 # Run it again with the same version after a failure. Finished steps are
-# skipped; when the tag is already on GitHub, it attaches whatever the draft
-# still lacks and reruns the failed jobs of that release run (a macOS runner
-# that never started, say).
+# skipped, and a failed verify run of the same commit has its failed jobs
+# rerun (a macOS runner that never started, say). When the tag is already on
+# GitHub, it attaches whatever the draft still lacks and reruns the failed
+# jobs of that release run.
 set -euo pipefail
 
 version="${1:-}"
@@ -79,6 +83,66 @@ signed_apks() {
 	assets+=("$out/SHA256SUMS.txt")
 }
 
+runs_url="https://github.com/Sincopa/lumen-ray/actions/runs"
+
+# The verify.yml run of commit $1 on main, if there is one.
+verify_run() {
+	retry gh run list --workflow verify.yml --branch main --limit 30 \
+		--json databaseId,headSha --jq ".[] | select(.headSha == \"$1\") | .databaseId" | head -1
+}
+
+# Start (or reuse, or rerun) the CI checks of HEAD on GitHub; sets verify_id.
+start_verify() {
+	step "CI checks on GitHub (macOS and Windows)"
+	local sha state attempt
+	sha="$(git rev-parse HEAD)"
+	verify_id="$(verify_run "$sha")"
+	if [ -z "$verify_id" ]; then
+		retry gh workflow run verify.yml --ref main
+		for attempt in $(seq 1 24); do
+			sleep 5
+			verify_id="$(verify_run "$sha")"
+			[ -n "$verify_id" ] && break
+		done
+		[ -n "$verify_id" ] || fail "the verify run of $sha did not appear on GitHub"
+	else
+		state="$(retry gh run view "$verify_id" --json status,conclusion --jq '"\(.status) \(.conclusion)"')"
+		case "$state" in
+		"completed success") ;;
+		completed*)
+			retry gh run rerun "$verify_id" --failed
+			# The old conclusion shows for a moment after a rerun starts.
+			for attempt in $(seq 1 24); do
+				sleep 5
+				state="$(retry gh run view "$verify_id" --json status --jq .status)"
+				[ "$state" != completed ] && break
+			done
+			;;
+		esac
+	fi
+	echo "$runs_url/$verify_id"
+}
+
+# Wait for the run start_verify chose; stop the release unless it passed.
+wait_verify() {
+	step "Waiting for the CI checks"
+	local state
+	while :; do
+		state="$(retry gh run view "$verify_id" --json status,conclusion --jq '"\(.status) \(.conclusion)"')"
+		case "$state" in
+		"completed success")
+			echo "passed"
+			return 0
+			;;
+		completed*)
+			fail "CI checks failed ($state): $runs_url/$verify_id
+Fix a real failure and release again; for a job GitHub never started, just run this script again."
+			;;
+		esac
+		sleep 30
+	done
+}
+
 step "Preconditions"
 command -v gh >/dev/null || fail "GitHub CLI (gh) is required"
 retry gh auth status >/dev/null 2>&1 || fail "gh is not signed in"
@@ -131,10 +195,13 @@ else
 	echo "already at $version"
 fi
 
+step "Push main"
+retry git push origin main
+start_verify
 signed_apks
+wait_verify
 
 step "Draft release $tag"
-retry git push origin main
 # Listing retries only a failed request; `gh release view` also fails for a missing release.
 if retry gh release list --limit 30 --json tagName --jq '.[].tagName' | grep -qx "$tag"; then
 	retry gh release upload "$tag" "${assets[@]}" --clobber
