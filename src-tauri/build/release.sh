@@ -12,12 +12,12 @@
 #      Windows), which run while
 #   4. the APKs are built and signed here, with the version inside each checked
 #   5. waits for those checks to pass, then attaches the APKs to the draft
-#   6. pushes the tag, which starts the release workflow
-# Run it again with the same version after a failure. Finished steps are
-# skipped, and a failed verify run of the same commit has its failed jobs
-# rerun (a macOS runner that never started, say). When the tag is already on
-# GitHub, it attaches whatever the draft still lacks and reruns the failed
-# jobs of that release run.
+#   6. pushes the tag and waits until the release workflow has published it
+# A job GitHub never gives a runner (common for macOS) is rerun by itself, up
+# to three times. Run the script again with the same version after any other
+# failure: finished steps are skipped and failed jobs of the same commit's
+# runs are rerun. When the tag is already on GitHub, it attaches whatever the
+# draft still lacks, reruns the failed jobs of that release run and waits.
 set -euo pipefail
 
 version="${1:-}"
@@ -85,62 +85,97 @@ signed_apks() {
 
 runs_url="https://github.com/Sincopa/lumen-ray/actions/runs"
 
-# The verify.yml run of commit $1 on main, if there is one.
-verify_run() {
-	retry gh run list --workflow verify.yml --branch main --limit 30 \
-		--json databaseId,headSha --jq ".[] | select(.headSha == \"$1\") | .databaseId" | head -1
+# The latest run of workflow $1 on branch or tag $2 for commit $3, if any.
+find_run() {
+	retry gh run list --workflow "$1" --branch "$2" --limit 30 \
+		--json databaseId,headSha --jq ".[] | select(.headSha == \"$3\") | .databaseId" | head -1
+}
+
+# Wait up to two minutes for that run to appear; prints its id.
+await_run() {
+	local run attempt
+	for attempt in $(seq 1 24); do
+		run="$(find_run "$@")"
+		[ -n "$run" ] && break
+		sleep 5
+	done
+	[ -n "$run" ] || fail "no $1 run of $3 appeared on GitHub"
+	echo "$run"
+}
+
+run_state() {
+	retry gh run view "$1" --json status,conclusion --jq '"\(.status) \(.conclusion)"'
+}
+
+# Rerun the failed jobs of run $1 and wait until it shows as running again:
+# the old conclusion lingers for a moment after a rerun starts.
+rerun_failed() {
+	local attempt
+	retry gh run rerun "$1" --failed >/dev/null
+	for attempt in $(seq 1 24); do
+		sleep 5
+		[ "$(retry gh run view "$1" --json status --jq .status)" != completed ] && return 0
+	done
+}
+
+# Wait for run $1 to pass. A job GitHub never gave a runner ("not acquired",
+# common for macOS) ends cancelled without a single step, inside a failed run;
+# such jobs are rerun up to three times. Returns 1 for any other failure.
+wait_run() {
+	local run=$1 state reruns=0 unstarted
+	while :; do
+		state="$(run_state "$run")"
+		case "$state" in
+		"completed success") return 0 ;;
+		"completed failure")
+			unstarted="$(retry gh run view "$run" --json jobs --jq '[.jobs[]
+				| select(.conclusion != "success" and .conclusion != "skipped")]
+				| all(.conclusion == "cancelled" and (.steps | length) == 0)')"
+			[ "$unstarted" = true ] && [ "$reruns" -lt 3 ] || return 1
+			reruns=$((reruns + 1))
+			echo "GitHub did not start a job (no runner): rerun $reruns of 3"
+			rerun_failed "$run"
+			;;
+		completed*) return 1 ;;
+		*) sleep 30 ;;
+		esac
+	done
 }
 
 # Start (or reuse, or rerun) the CI checks of HEAD on GitHub; sets verify_id.
 start_verify() {
 	step "CI checks on GitHub (macOS and Windows)"
-	local sha state attempt
+	local sha
 	sha="$(git rev-parse HEAD)"
-	verify_id="$(verify_run "$sha")"
+	verify_id="$(find_run verify.yml main "$sha")"
 	if [ -z "$verify_id" ]; then
-		retry gh workflow run verify.yml --ref main
-		for attempt in $(seq 1 24); do
-			sleep 5
-			verify_id="$(verify_run "$sha")"
-			[ -n "$verify_id" ] && break
-		done
-		[ -n "$verify_id" ] || fail "the verify run of $sha did not appear on GitHub"
+		retry gh workflow run verify.yml --ref main >/dev/null
+		verify_id="$(await_run verify.yml main "$sha")"
 	else
-		state="$(retry gh run view "$verify_id" --json status,conclusion --jq '"\(.status) \(.conclusion)"')"
-		case "$state" in
+		case "$(run_state "$verify_id")" in
 		"completed success") ;;
-		completed*)
-			retry gh run rerun "$verify_id" --failed
-			# The old conclusion shows for a moment after a rerun starts.
-			for attempt in $(seq 1 24); do
-				sleep 5
-				state="$(retry gh run view "$verify_id" --json status --jq .status)"
-				[ "$state" != completed ] && break
-			done
-			;;
+		completed*) rerun_failed "$verify_id" ;;
 		esac
 	fi
 	echo "$runs_url/$verify_id"
 }
 
-# Wait for the run start_verify chose; stop the release unless it passed.
+# Stop the release unless the run start_verify chose passed.
 wait_verify() {
 	step "Waiting for the CI checks"
-	local state
-	while :; do
-		state="$(retry gh run view "$verify_id" --json status,conclusion --jq '"\(.status) \(.conclusion)"')"
-		case "$state" in
-		"completed success")
-			echo "passed"
-			return 0
-			;;
-		completed*)
-			fail "CI checks failed ($state): $runs_url/$verify_id
-Fix a real failure and release again; for a job GitHub never started, just run this script again."
-			;;
-		esac
-		sleep 30
-	done
+	wait_run "$verify_id" || fail "CI checks failed: $runs_url/$verify_id"
+	echo "passed"
+}
+
+# Wait for the release run of $tag at commit $1 to build and publish.
+wait_release() {
+	step "Waiting for the release run of $tag"
+	local run
+	run="$(await_run release.yml "$tag" "$1")"
+	echo "$runs_url/$run"
+	wait_run "$run" || fail "the release run failed: $runs_url/$run
+Fix it, then run 'npm run release -- $version' again to rerun the failed jobs."
+	echo "Published: https://github.com/Sincopa/lumen-ray/releases/tag/$tag"
 }
 
 step "Preconditions"
@@ -164,10 +199,14 @@ if [ -n "$(retry git ls-remote --tags origin "refs/tags/$tag")" ]; then
 		signed_apks
 		retry gh release upload "$tag" "${assets[@]}" --clobber
 	fi
-	run="$(retry gh run list --workflow release.yml --branch "$tag" --limit 1 --json databaseId --jq '.[0].databaseId')"
+	tagged="$(retry git ls-remote origin "refs/tags/$tag^{}" | cut -f1)"
+	run="$(find_run release.yml "$tag" "$tagged")"
 	[ -n "$run" ] || fail "no release run found for $tag"
-	retry gh run rerun "$run" --failed
-	echo "Rerunning the failed jobs: https://github.com/Sincopa/lumen-ray/actions/runs/$run"
+	case "$(run_state "$run")" in
+	"completed success") ;;
+	completed*) rerun_failed "$run" ;;
+	esac
+	wait_release "$tagged"
 	exit 0
 fi
 
@@ -214,7 +253,4 @@ step "Tag $tag"
 git rev-parse -q --verify "refs/tags/$tag" >/dev/null || git tag -a "$tag" -m "chore: release $tag"
 [ "$(git rev-parse "$tag^{commit}")" = "$(git rev-parse HEAD)" ] || fail "local tag $tag points at another commit"
 retry git push origin "$tag"
-echo
-echo "The release workflow builds Windows and macOS and publishes $tag:"
-echo "https://github.com/Sincopa/lumen-ray/actions/workflows/release.yml"
-echo "If a job fails on GitHub's side, run 'npm run release -- $version' again."
+wait_release "$(git rev-parse HEAD)"
