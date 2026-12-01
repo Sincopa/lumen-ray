@@ -2456,3 +2456,4 @@ mod reliability;
 mod subscription_compat;
 mod auto_probe;
 mod auto_routing;
+mod dns_fallback;

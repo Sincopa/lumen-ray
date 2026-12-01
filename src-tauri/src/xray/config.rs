@@ -489,18 +489,34 @@ pub fn build(
         // A local resolver is always reached directly, so it keeps plain UDP: many
         // home routers do not answer DNS over TCP. Public resolvers keep TCP, which
         // also survives the VPN path in global mode.
-        let servers: Vec<_> = dns_servers
+        let mut servers: Vec<Value> = dns_servers
             .iter()
             .map(|s| {
-                if local {
+                Value::String(if local {
                     s.clone()
                 } else if s.contains(':') {
                     format!("tcp://[{s}]")
                 } else {
                     format!("tcp://{s}")
-                }
+                })
             })
             .collect();
+        // A name the direct resolver cannot answer (SERVFAIL, as for Proton's
+        // domains from Russia) left the site without an address: the browser never
+        // connected, so no rule and no automatic check could send it through the
+        // VPN. The core asks the next server when one fails, so the question goes
+        // once more through the VPN. A home router is not reachable
+        // there, so a local resolver falls back to a public one. The list does not
+        // depend on the routing mode, which stays a live switch.
+        let fallback = match servers.first() {
+            Some(Value::String(public)) if !local => public.clone(),
+            _ => VPN_FALLBACK_RESOLVER.to_string(),
+        };
+        servers.push(json!({"address":fallback,"tag":"dns-vpn"}));
+        rules.insert(
+            1,
+            json!({"type":"field","inboundTag":["dns-vpn"],target_field:target_tag}),
+        );
         Some(json!({"tag":"dns-query","servers":servers}))
     };
     // Hijack A/AAAA before LAN bypass, including queries originally sent to a local router.
@@ -789,6 +805,8 @@ pub fn build(
         burst_observatory,
     })
 }
+/// Resolver asked through the VPN when a local resolver cannot answer a name.
+const VPN_FALLBACK_RESOLVER: &str = "tcp://1.1.1.1";
 /// Discord voice media: current servers listen on 19294-19344, older ones on 50000-50100.
 const DISCORD_VOICE_PORTS: &str = "19294-19344,50000-50100";
 const DISCORD_PROCESSES: &str = "Discord.exe,DiscordPTB.exe,DiscordCanary.exe";

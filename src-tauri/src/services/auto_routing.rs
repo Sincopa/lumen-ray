@@ -518,15 +518,35 @@ static FEED: std::sync::Mutex<Option<(u64, tokio::sync::mpsc::Sender<CoreEvent>)
     std::sync::Mutex::new(None);
 static WATCHING: AtomicBool = AtomicBool::new(false);
 
-/// Called for every line the core prints. Costs one atomic load while
-/// automatic routing is off.
+/// Called for every line the core prints. Costs an atomic load or two while
+/// automatic routing is off. In TUN mode on Windows the core runs in the
+/// elevated tunnel helper, where nothing watches: the helper relays the event
+/// to Lumen over its log pipe, which hands it to `deliver`.
 pub fn observe(line: &[u8]) {
-    if !WATCHING.load(Ordering::Relaxed) {
+    let watching = WATCHING.load(Ordering::Relaxed);
+    #[cfg(windows)]
+    let relaying = !watching && crate::platform::helper_log::relaying();
+    #[cfg(not(windows))]
+    let relaying = false;
+    if !watching && !relaying {
         return;
     }
     let Some(event) = crate::xray::connections::parse(line) else {
         return;
     };
+    if watching {
+        deliver(event);
+    } else {
+        #[cfg(windows)]
+        crate::platform::helper_log::relay(&event);
+    }
+}
+
+/// Hand an event of the running connection's core to automatic routing.
+pub fn deliver(event: CoreEvent) {
+    if !WATCHING.load(Ordering::Relaxed) {
+        return;
+    }
     if let Ok(feed) = FEED.lock() {
         if let Some((_, sender)) = feed.as_ref() {
             // A full queue drops the event: the site comes up again.

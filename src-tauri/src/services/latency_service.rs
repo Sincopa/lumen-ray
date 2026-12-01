@@ -190,6 +190,9 @@ pub(crate) async fn isolated_core(
     repo.routing_mode = "global".into();
     repo.discord_voice_routes.clear();
     repo.settings.dns_policy.enabled = false;
+    // Automatic routing logs every connection at the info level; a probe's own
+    // requests are not sites of the computer and must not reach its feed.
+    repo.settings.auto_routing = false;
     if repo.settings.dns_server == "system" {
         repo.settings.dns_server = crate::storage::repository::Settings::default().dns_server;
     }
