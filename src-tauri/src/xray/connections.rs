@@ -1,7 +1,9 @@
 //! Routing decisions the core prints at the `info` log level. Automatic routing
 //! (`services::auto_routing`) reads them to learn which sites the computer
 //! opens and which path each one takes. Lines are parsed in memory only:
-//! nothing here is logged or saved.
+//! nothing here is logged or saved. In TUN mode on Windows the core runs in the
+//! elevated tunnel helper, which passes the parsed events to Lumen as `encode`d
+//! records over its log pipe.
 
 /// One routing fact from a core output line.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,6 +56,69 @@ pub fn parse(line: &[u8]) -> Option<CoreEvent> {
     .then_some(CoreEvent::Failed { session })
 }
 
+/// One event as a line of the tunnel helper's log pipe. In TUN mode the core
+/// runs in the elevated helper, while automatic routing runs in Lumen:
+/// `P <session>`, `F <session>`, `R <session> <port> <outbound or -> <host>`.
+pub fn encode(event: &CoreEvent) -> Option<String> {
+    let token = |value: &str| {
+        !value.is_empty()
+            && value.len() <= MAX_TOKEN
+            && !value.chars().any(|c| c.is_whitespace() || c.is_control())
+    };
+    Some(match event {
+        CoreEvent::Probe { session } => format!("P {session}"),
+        CoreEvent::Failed { session } => format!("F {session}"),
+        CoreEvent::Route {
+            session,
+            host,
+            port,
+            outbound,
+        } => {
+            let outbound = match outbound.as_deref() {
+                Some(NO_OUTBOUND) => return None,
+                Some(tag) => tag,
+                None => NO_OUTBOUND,
+            };
+            if !token(host) || !token(outbound) {
+                return None;
+            }
+            format!("R {session} {port} {outbound} {host}")
+        }
+    })
+}
+
+/// The event `encode` wrote, or `None` for anything else.
+pub fn decode(record: &str) -> Option<CoreEvent> {
+    let mut fields = record.split(' ');
+    let kind = fields.next()?;
+    let session = fields.next()?.parse().ok()?;
+    let event = match kind {
+        "P" => CoreEvent::Probe { session },
+        "F" => CoreEvent::Failed { session },
+        "R" => {
+            let port = fields.next()?.parse().ok()?;
+            let outbound = fields.next()?;
+            let host = fields.next()?;
+            if host.is_empty() || outbound.is_empty() || host.len() > MAX_TOKEN {
+                return None;
+            }
+            CoreEvent::Route {
+                session,
+                host: host.to_owned(),
+                port,
+                outbound: (outbound != NO_OUTBOUND).then(|| outbound.to_owned()),
+            }
+        }
+        _ => return None,
+    };
+    fields.next().is_none().then_some(event)
+}
+
+/// `Route::outbound` of a default route in an encoded event.
+const NO_OUTBOUND: &str = "-";
+/// Longest host name or outbound tag an encoded event carries.
+const MAX_TOKEN: usize = 253;
+
 /// Host and port of `tcp:example.com:443`, `udp:[2001:db8::1]:443`.
 fn destination(target: &str) -> Option<(String, u16)> {
     let address = target
@@ -73,7 +138,7 @@ fn destination(target: &str) -> Option<(String, u16)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse, CoreEvent};
+    use super::{decode, encode, parse, CoreEvent};
 
     #[test]
     fn reads_the_chosen_outbound_and_the_sniffed_domain() {
@@ -137,6 +202,59 @@ mod tests {
                 outbound: Some("proxy".into()),
             })
         );
+    }
+
+    #[test]
+    fn events_cross_the_tunnel_helper_pipe_unchanged() {
+        for event in [
+            CoreEvent::Probe {
+                session: 3958559240,
+            },
+            CoreEvent::Failed { session: 7 },
+            CoreEvent::Route {
+                session: 1,
+                host: "mail.proton.me".into(),
+                port: 443,
+                outbound: Some("direct".into()),
+            },
+            CoreEvent::Route {
+                session: 2,
+                host: "2001:db8::1".into(),
+                port: 443,
+                outbound: None,
+            },
+        ] {
+            let record = encode(&event).unwrap();
+            assert!(!record.chars().any(char::is_control), "{record:?}");
+            assert_eq!(decode(&record), Some(event));
+        }
+    }
+
+    #[test]
+    fn a_record_that_is_not_an_event_is_dropped() {
+        let route = |host: &str, outbound: Option<&str>| CoreEvent::Route {
+            session: 1,
+            host: host.into(),
+            port: 443,
+            outbound: outbound.map(str::to_owned),
+        };
+        assert_eq!(encode(&route("bad host.example", Some("direct"))), None);
+        assert_eq!(encode(&route("", Some("direct"))), None);
+        assert_eq!(encode(&route("a.example", Some("two words"))), None);
+        assert_eq!(encode(&route("a.example", Some("-"))), None);
+        for record in [
+            "",
+            "X 1",
+            "P",
+            "P x",
+            "P 1 2",
+            "R 1 443 direct",
+            "R 1 http direct a.example",
+            "R 1 443 direct a.example extra",
+            "R 1 443 direct ",
+        ] {
+            assert_eq!(decode(record), None, "{record:?}");
+        }
     }
 
     #[test]

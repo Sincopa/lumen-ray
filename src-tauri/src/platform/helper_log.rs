@@ -7,10 +7,19 @@
 //!
 //! Records carry only Lumen's own fixed messages and Xray diagnostic categories,
 //! never Xray output, server addresses or credentials.
+//!
+//! While automatic routing has the core log every connection, the helper also
+//! sends `R` records: the parsed routing facts (`xray::connections::encode`).
+//! The parent hands them to automatic routing in memory and never writes them
+//! to the log, so no site reaches Lumen.log.
+use crate::xray::connections::CoreEvent;
 use std::{
     io::Write,
     os::windows::{fs::OpenOptionsExt, io::AsRawHandle},
-    sync::{mpsc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Mutex,
+    },
     time::{Duration, Instant},
 };
 use tokio::{io::AsyncReadExt, net::windows::named_pipe::NamedPipeServer};
@@ -115,6 +124,34 @@ static LOGGER: PipeLogger = PipeLogger {
     recent: Mutex::new(Vec::new()),
 };
 static WRITER: Mutex<Option<std::thread::JoinHandle<()>>> = Mutex::new(None);
+/// Set while a session's log pipe is attached; one load per core output line.
+static RELAYING: AtomicBool = AtomicBool::new(false);
+
+/// Prefix of a routing record; log records start with their level.
+const ROUTING: char = 'R';
+
+/// Whether this process is a tunnel helper with a parent to relay routing
+/// facts to. Always false in Lumen itself.
+pub fn relaying() -> bool {
+    RELAYING.load(Ordering::Relaxed)
+}
+
+fn routing_line(event: &CoreEvent) -> Option<String> {
+    crate::xray::connections::encode(event).map(|record| format!("{ROUTING}{record}"))
+}
+
+/// Send a routing fact of the helper's core to automatic routing in the
+/// parent. Like log records, it is dropped when the queue is full.
+pub fn relay(event: &CoreEvent) {
+    let Some(line) = routing_line(event) else {
+        return;
+    };
+    if let Ok(sender) = LOGGER.sender.lock() {
+        if let Some(sender) = sender.as_ref() {
+            let _ = sender.try_send(line);
+        }
+    }
+}
 
 /// Route the helper's records to the parent's log pipe. Without the pipe the
 /// helper still runs, only without a log.
@@ -177,10 +214,12 @@ pub fn attach(id: &str, owner: u32) {
     if let Ok(mut slot) = WRITER.lock() {
         *slot = Some(writer);
     }
+    RELAYING.store(true, Ordering::Relaxed);
 }
 
 /// Deliver queued records, then stop sending (helper exit or service session end).
 pub fn finish() {
+    RELAYING.store(false, Ordering::Relaxed);
     if let Ok(mut slot) = LOGGER.sender.lock() {
         slot.take();
     }
@@ -235,18 +274,35 @@ pub fn forward(mut pipe: NamedPipeServer, helper: u32) {
     });
 }
 
-fn emit(line: &[u8]) {
+/// What one line from the helper is.
+enum Record {
+    Log(log::Level, String),
+    Routing(CoreEvent),
+}
+
+fn record(line: &[u8]) -> Option<Record> {
     let text = String::from_utf8_lossy(line);
     let mut chars = text.chars();
     let level = match chars.next() {
         Some('E') => log::Level::Error,
         Some('W') => log::Level::Warn,
         Some('I') => log::Level::Info,
-        _ => return,
+        Some(ROUTING) => {
+            return crate::xray::connections::decode(chars.as_str()).map(Record::Routing)
+        }
+        _ => return None,
     };
     let message = sanitize(chars.as_str());
-    if !message.is_empty() {
-        log::log!(target: TARGET, level, "TUN helper: {message}");
+    (!message.is_empty()).then_some(Record::Log(level, message))
+}
+
+fn emit(line: &[u8]) {
+    match record(line) {
+        Some(Record::Log(level, message)) => {
+            log::log!(target: TARGET, level, "TUN helper: {message}")
+        }
+        Some(Record::Routing(event)) => crate::services::auto_routing::deliver(event),
+        None => {}
     }
 }
 
@@ -273,6 +329,30 @@ mod tests {
             logger.admit(restart(), start + Duration::from_secs(31)),
             Some(format!("{} (and 2 more time(s) before)", restart()))
         );
+    }
+
+    #[test]
+    fn routing_records_go_to_automatic_routing_and_never_to_the_log() {
+        use crate::xray::connections::CoreEvent;
+        let event = CoreEvent::Route {
+            session: 42,
+            host: "www.virustotal.com".into(),
+            port: 443,
+            outbound: Some("direct".into()),
+        };
+        let line = super::routing_line(&event).unwrap();
+        match super::record(line.as_bytes()) {
+            Some(super::Record::Routing(relayed)) => assert_eq!(relayed, event),
+            _ => panic!("a routing record must not reach the log"),
+        }
+        match super::record(b"WXray: core warning") {
+            Some(super::Record::Log(log::Level::Warn, message)) => {
+                assert_eq!(message, "Xray: core warning")
+            }
+            _ => panic!("an ordinary record still goes to the log"),
+        }
+        assert!(super::record(b"Rnot an event").is_none());
+        assert!(super::record(b"Q?").is_none());
     }
 
     #[test]
