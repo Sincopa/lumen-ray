@@ -207,10 +207,16 @@ pub(crate) fn ports() -> Result<(u16, u16)> {
     for _ in 0..32 {
         let metrics = std::net::TcpListener::bind("127.0.0.1:0").map_err(|_| error())?;
         let port = metrics.local_addr().map_err(|_| error())?.port();
-        if let (Some(http), Some(api)) = (port.checked_add(1), port.checked_add(2)) {
-            if let (Ok(_http), Ok(_api)) = (
+        // metrics + 1: HTTP proxy, + 2: API, + 3: direct check of automatic routing.
+        if let (Some(http), Some(api), Some(direct)) = (
+            port.checked_add(1),
+            port.checked_add(2),
+            port.checked_add(3),
+        ) {
+            if let (Ok(_http), Ok(_api), Ok(_direct)) = (
                 std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, http)),
                 std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, api)),
+                std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, direct)),
             ) {
                 return Ok((proxy.local_addr().map_err(|_| error())?.port(), port));
             }
@@ -218,13 +224,17 @@ pub(crate) fn ports() -> Result<(u16, u16)> {
     }
     Err(error())
 }
-/// The four local ports `ports()` reserves for a core (proxy, metrics, HTTP,
-/// API) can be bound again, so a replacement core can listen on them.
+/// The five local ports `ports()` reserves for a core (proxy, metrics, HTTP,
+/// API, direct check) can be bound again, so a replacement core can listen on them.
 fn ports_free(proxy: u16, metrics: u16) -> bool {
-    let (Some(http), Some(api)) = (metrics.checked_add(1), metrics.checked_add(2)) else {
+    let (Some(http), Some(api), Some(direct)) = (
+        metrics.checked_add(1),
+        metrics.checked_add(2),
+        metrics.checked_add(3),
+    ) else {
         return false;
     };
-    [proxy, metrics, http, api]
+    [proxy, metrics, http, api, direct]
         .into_iter()
         .all(|port| std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).is_ok())
 }

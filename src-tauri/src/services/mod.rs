@@ -1,3 +1,4 @@
+pub mod auto_routing;
 pub mod catalog_service;
 pub mod discord_voice;
 pub mod health;

@@ -207,6 +207,10 @@ pub struct Settings {
     /// The icon picked in Settings > App appearance (see app::app_icon).
     #[serde(default = "default_app_icon")]
     pub app_icon: String,
+    /// Sites that do not open on their path move to the other one on their own
+    /// (see services::auto_routing). Desktop only.
+    #[serde(default)]
+    pub auto_routing: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -236,6 +240,7 @@ impl Default for Settings {
             notify_expiry: false,
             notify_update: false,
             app_icon: default_app_icon(),
+            auto_routing: false,
         }
     }
 }
@@ -272,6 +277,10 @@ pub struct Repository {
     /// data of its own, Xray sends every connection to the first outbound.
     #[serde(default)]
     pub balancer_leads: BTreeMap<String, String>,
+    /// Values of automatic rules the user removed: automatic routing does not
+    /// add them again.
+    #[serde(default)]
+    pub auto_routing_ignored: Vec<String>,
 }
 impl Default for Repository {
     fn default() -> Self {
@@ -289,6 +298,7 @@ impl Default for Repository {
             settings: Settings::default(),
             discord_voice_routes: BTreeMap::new(),
             balancer_leads: BTreeMap::new(),
+            auto_routing_ignored: Vec::new(),
         }
     }
 }

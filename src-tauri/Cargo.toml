@@ -39,6 +39,9 @@ argon2 = "0.5"
 tauri-plugin-deep-link = "2"
 zeroize = { version = "1", features = ["alloc"] }
 hickory-proto = { version = "0.25", default-features = false, features = ["std"] }
+# Public Suffix List compiled in: automatic routing covers a site with every
+# subdomain, but never a whole shared host such as github.io.
+psl = "2"
 
 # Tray, signed self-update and the single-instance lock exist on desktop only.
 [target.'cfg(not(target_os = "android"))'.dependencies]

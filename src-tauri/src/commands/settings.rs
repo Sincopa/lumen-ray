@@ -55,7 +55,10 @@ pub async fn set_settings(
         changed = repo.settings.network_mode != settings.network_mode
             || repo.settings.dns_policy != settings.dns_policy
             || repo.settings.dns_server != settings.dns_server
-            || repo.settings.bypass_lan != settings.bypass_lan;
+            || repo.settings.bypass_lan != settings.bypass_lan
+            // The core log level and the direct check inbound follow it.
+            || (repo.settings.auto_routing != settings.auto_routing
+                && !cfg!(target_os = "android"));
         repo.settings = settings.clone();
         state.store.save(&repo)?;
         *state.repository.write().await = repo;
@@ -85,6 +88,7 @@ pub async fn set_settings(
             repo.settings.dns_server = previous.dns_server;
             repo.settings.dns_policy = previous.dns_policy;
             repo.settings.bypass_lan = previous.bypass_lan;
+            repo.settings.auto_routing = previous.auto_routing;
             state.store.save(&repo)?;
             *state.repository.write().await = repo;
             drop(_guard);

@@ -497,6 +497,24 @@
 					/>
 				</section>
 
+				{#if supportsSystemProxy}
+					<section class="settings-section">
+						<h2 class="section-title">{t('settings.autoRoutingSection')}</h2>
+						<div class="settings-group">
+							<SettingRow label={t('settings.autoRouting')}>
+								<ToggleSwitch
+									mode="checkbox"
+									disabled={!runtime.isTauri}
+									ariaLabel={t('settings.autoRouting')}
+									checked={$nativeSettings.autoRouting ?? false}
+									onchange={(val) => updateNativeSettings({ autoRouting: val })}
+								/>
+							</SettingRow>
+						</div>
+						<SettingHint text={t('settings.autoRoutingHint')} />
+					</section>
+				{/if}
+
 				<section class="settings-section">
 					<h2 class="section-title">{t('settings.shaderTitle')}</h2>
 					<div class="settings-group">

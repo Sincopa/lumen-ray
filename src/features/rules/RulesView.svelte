@@ -306,11 +306,14 @@
 		}
 	}
 
+	const groupLabelKeys = {
+		sites: 'rules.groupSites',
+		addresses: 'rules.groupAddresses',
+		auto: 'rules.groupAuto',
+	} as const;
+
 	function groupLabel(group: RuleGroup): string {
-		return t(
-			group.kind === 'addresses' ? 'rules.groupAddresses' : 'rules.groupSites',
-			{ count: group.rules.length },
-		);
+		return t(groupLabelKeys[group.kind], { count: group.rules.length });
 	}
 
 	/** One rule that stands for the whole group in the shared row controls. */
@@ -646,9 +649,9 @@
 										<RuleGroupIdentity
 											{group}
 											label={row.name}
-											subscriptionName={subscriptionsById.get(
-												group.subscriptionId,
-											)?.name}
+											subscriptionName={group.kind === 'auto'
+												? t('rules.groupAutoDetails')
+												: subscriptionsById.get(group.subscriptionId)?.name}
 											{open}
 											onToggleOpen={() => toggleExpanded(group.key)}
 										/>
