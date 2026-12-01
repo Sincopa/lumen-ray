@@ -22,7 +22,7 @@ const MIN_DOMAINS: usize = 256;
 const TYPE_DOMAIN: u64 = 2;
 const TYPE_FULL: u64 = 3;
 
-fn varint(bytes: &[u8], at: &mut usize) -> Option<u64> {
+pub(crate) fn varint(bytes: &[u8], at: &mut usize) -> Option<u64> {
     let mut value = 0u64;
     for shift in (0..64).step_by(7) {
         let byte = *bytes.get(*at)?;
@@ -44,14 +44,14 @@ fn put_varint(out: &mut Vec<u8>, mut value: u64) {
 }
 
 /// One field: number, wire type, payload (length-delimited) and its raw bytes.
-struct Field<'a> {
-    number: u64,
-    payload: &'a [u8],
+pub(crate) struct Field<'a> {
+    pub(crate) number: u64,
+    pub(crate) payload: &'a [u8],
     raw: &'a [u8],
 }
 
 /// The field at `at`, moving past it.
-fn next_field<'a>(bytes: &'a [u8], at: &mut usize) -> Option<Field<'a>> {
+pub(crate) fn next_field<'a>(bytes: &'a [u8], at: &mut usize) -> Option<Field<'a>> {
     let start = *at;
     let key = varint(bytes, at)?;
     let payload = match key & 7 {

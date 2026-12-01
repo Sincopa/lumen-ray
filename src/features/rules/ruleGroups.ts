@@ -8,8 +8,11 @@ import type { Rule } from '../../lib/services/catalog';
 export const MIN_GROUP_SIZE = 3;
 
 const SUBSCRIPTION_PRESET = 'subscription:';
+/** `presetId` of rules that automatic routing added (services::auto_routing). */
+export const AUTO_PRESET = 'auto';
 
-export type RuleGroupKind = 'sites' | 'addresses';
+/** `auto`: what automatic routing found, one group per target, from the first rule. */
+export type RuleGroupKind = 'sites' | 'addresses' | 'auto';
 
 export interface RuleGroup {
 	/** Stable across subscription refreshes, so an opened group stays open. */
@@ -36,6 +39,14 @@ export function isAddressRule(name: string): boolean {
 }
 
 function groupOf(rule: Rule): Omit<RuleGroup, 'rules'> | null {
+	if (rule.presetId === AUTO_PRESET) {
+		return {
+			key: `${AUTO_PRESET}|${rule.serverId}`,
+			kind: 'auto',
+			subscriptionId: '',
+			serverId: rule.serverId,
+		};
+	}
 	if (!rule.presetId?.startsWith(SUBSCRIPTION_PRESET)) return null;
 	const matcher = rule.matcher ?? (rule.isDomain ? 'domain' : 'application');
 	if (matcher !== 'domain') return null;
@@ -65,7 +76,8 @@ export function groupRules(rules: readonly Rule[]): RuleListItem[] {
 	for (const rule of rules) {
 		const key = groupOf(rule)?.key;
 		const group = key ? groups.get(key) : undefined;
-		if (!group || group.rules.length < MIN_GROUP_SIZE) {
+		const minimum = group?.kind === 'auto' ? 1 : MIN_GROUP_SIZE;
+		if (!group || group.rules.length < minimum) {
 			items.push({ type: 'rule', rule });
 		} else if (!shown.has(group.key)) {
 			shown.add(group.key);

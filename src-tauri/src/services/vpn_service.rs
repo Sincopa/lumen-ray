@@ -462,6 +462,17 @@ async fn connect_session_with_repository(
             if is_tun {
                 super::discord_voice::schedule(state.clone(), id.clone(), proxy_port, generation);
             }
+            #[cfg(any(windows, target_os = "macos"))]
+            if state.repository.read().await.settings.auto_routing {
+                super::auto_routing::start(
+                    state.clone(),
+                    app.clone(),
+                    id.clone(),
+                    proxy_port,
+                    session.direct_check_port(),
+                    generation,
+                );
+            }
             if verified_ip.is_none() {
                 let state = state.clone();
                 let app = app.clone();

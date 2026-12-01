@@ -86,6 +86,10 @@ impl Session {
     pub fn http_port(&self) -> u16 {
         self.backend.metrics_port + 1
     }
+    /// SOCKS inbound that always leaves directly, for automatic routing checks.
+    pub fn direct_check_port(&self) -> u16 {
+        self.backend.metrics_port + 3
+    }
     pub fn is_tun(&self) -> bool {
         self.backend.is_tun
     }

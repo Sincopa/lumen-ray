@@ -31,6 +31,8 @@ export interface NativeSettings {
 	notifyUpdate: boolean;
 	/** Settings > App appearance; see services/appIcon.ts. */
 	appIcon: string;
+	/** Sites that do not open move between direct and the VPN. Desktop only. */
+	autoRouting: boolean;
 	coreVersion: string;
 }
 const defaults: NativeSettings = {
@@ -60,6 +62,7 @@ const defaults: NativeSettings = {
 	notifyExpiry: false,
 	notifyUpdate: false,
 	appIcon: 'gold',
+	autoRouting: false,
 	coreVersion: '',
 };
 export const nativeSettings = writable<NativeSettings>(defaults);

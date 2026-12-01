@@ -114,7 +114,7 @@ export function mergePreset(rules: readonly Rule[], presetId: string): Rule[] {
 }
 
 export function orderedRules(rules: readonly Rule[]): Rule[] {
-	const key = (r: Rule): [number, string] => {
+	const key = (r: Rule): [number, number, string] => {
 		const builtin = [
 			'russia-optimized',
 			'bypass-blocking',
@@ -148,12 +148,15 @@ export function orderedRules(rules: readonly Rule[]): Rule[] {
 										: r.serverId !== 'direct'
 											? 5
 											: 6;
-		return [rank, builtin ? r.id : ''];
+		// Rules from automatic routing follow the user's and the subscription's
+		// own rules within their rank, and precede the built-in lists.
+		const automatic = r.presetId === 'auto' ? 1 : 0;
+		return [rank, automatic, builtin ? r.id : ''];
 	};
 	return [...rules].sort((a, b) => {
-		const [ar, ai] = key(a),
-			[br, bi] = key(b);
-		return ar - br || (ai < bi ? -1 : ai > bi ? 1 : 0);
+		const [ar, aa, ai] = key(a),
+			[br, ba, bi] = key(b);
+		return ar - br || aa - ba || (ai < bi ? -1 : ai > bi ? 1 : 0);
 	});
 }
 

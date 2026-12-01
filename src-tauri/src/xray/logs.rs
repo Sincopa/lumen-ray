@@ -13,6 +13,14 @@ fn contains_ignore_ascii_case(haystack: &[u8], needle: &[u8]) -> bool {
 
 pub fn category(line: &[u8]) -> Option<&'static str> {
     let has = |needle: &[u8]| contains_ignore_ascii_case(line, needle);
+    // Info and debug lines describe single connections of the computer, and
+    // access lines name destinations: neither is a fault of the core.
+    if has(b"[info]")
+        || has(b"[debug]")
+        || (has(b" from ") && (has(b" accepted ") || has(b" rejected ")))
+    {
+        return None;
+    }
     if has(b"unable to set routes") {
         Some("Windows tunnel route setup failed")
     } else if has(b"unable to set ips") {
@@ -80,6 +88,7 @@ async fn drain(
         };
         for &byte in &buffer[..count] {
             if byte == b'\n' {
+                crate::services::auto_routing::observe(&line);
                 if let Some(cat) = category(&line) {
                     if let Ok(mut value) = last_category.lock() {
                         *value = Some(cat);
@@ -111,5 +120,23 @@ mod tests {
             );
         }
         assert_eq!(super::category(b"uuid-private-key"), None);
+    }
+
+    /// Automatic routing raises the log level to `info`, where every dropped
+    /// connection of the computer mentions a timeout or a refusal. Those are not
+    /// core faults.
+    #[test]
+    fn connection_details_are_not_core_diagnostics() {
+        for line in [
+            &b"2026/12/01 22:39:56.060687 [Info] [1] app/proxyman/outbound: failed to process outbound traffic > i/o timeout"[..],
+            b"2026/12/01 22:39:56.060687 [Debug] [1] connection refused",
+            b"2026/12/01 22:39:54.723873 from tcp:127.0.0.1:56894 accepted tcp:timeout.example:443 [tun -> direct]",
+        ] {
+            assert_eq!(super::category(line), None);
+        }
+        assert_eq!(
+            super::category(b"2026/12/01 [Warning] core: failed to start: i/o timeout"),
+            Some("startup failure")
+        );
     }
 }

@@ -274,7 +274,10 @@ pub async fn mutate(state: &AppState, mutation: Mutation) -> Result<Value> {
                 }
             }
         }
-        Mutation::RemoveRules { ids } => next.rules.retain(|r| !ids.contains(&r.id)),
+        Mutation::RemoveRules { ids } => {
+            super::auto_routing::remember_removed(&mut next, &ids);
+            next.rules.retain(|r| !ids.contains(&r.id));
+        }
         Mutation::ApplyPreset { preset_id } => {
             let target = "subscription";
             if ["russia-optimized", "bypass-blocking"].contains(&preset_id.as_str())
@@ -334,6 +337,26 @@ pub async fn set_discord_voice_route(
         None => {
             next.discord_voice_routes.remove(server_id);
         }
+    }
+    state.store.save(&next)?;
+    *state.repository.write().await = next.clone();
+    Ok(Some((before, next)))
+}
+/// Save an automatic rule (see `auto_routing`). Returns the repository before
+/// and after the change, or `None` when the rule exists or was removed by the user.
+pub async fn add_auto_rule(
+    state: &AppState,
+    target: &super::auto_routing::Target,
+    path: super::auto_routing::Path,
+) -> Result<Option<(Repository, Repository)>> {
+    let _guard = state.mutations.lock().await;
+    let before = state.repository.read().await.clone();
+    let mut next = before.clone();
+    if !super::auto_routing::add_rule(&mut next, target, path) {
+        return Ok(None);
+    }
+    if let Some(id) = &next.selected_server_id {
+        crate::xray::config::build(&next, id, 10808, 10809, next.settings.network_mode == "tun")?;
     }
     state.store.save(&next)?;
     *state.repository.write().await = next.clone();
@@ -874,7 +897,10 @@ pub fn ordered_rules(rules: &[Rule]) -> Vec<&Rule> {
         } else {
             6
         };
-        (rank, if builtin { r.id.as_str() } else { "" })
+        // Automatic rules come after the user's and the subscription's own
+        // rules, and before the built-in lists: a checked site beats a list.
+        let automatic = super::auto_routing::is_automatic(r);
+        (rank, automatic, if builtin { r.id.as_str() } else { "" })
     });
     rows
 }

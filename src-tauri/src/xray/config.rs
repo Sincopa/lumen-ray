@@ -405,6 +405,12 @@ pub fn build(
     };
 
     let mut rules = vec![json!({"type":"field","inboundTag":["probe"], target_field: target_tag})];
+    // Automatic routing checks a site on both paths. Lumen's own requests follow
+    // the rules inside the tunnel, so the direct check has an inbound of its own.
+    let auto_routing = repo.settings.auto_routing && !cfg!(target_os = "android");
+    if auto_routing {
+        rules.push(json!({"type":"field","inboundTag":["probe-direct"],"outboundTag":"direct"}));
+    }
     // Android's automatic Private DNS opens DNS-over-TLS to the VPN's resolver.
     // That resolver is a real DoT server, reached like Xray's own DNS: direct in
     // Rules mode, through the VPN otherwise. Plain port 53 is still hijacked below.
@@ -578,7 +584,10 @@ pub fn build(
         };
         // Keep an outbound available when its rule is temporarily disabled,
         // so re-enabling it only replaces routing rules through the live API.
-        if !rule.enabled || repo.routing_mode != "rules" {
+        // Global mode keeps automatic rules: a site that refuses the VPN goes direct.
+        if !rule.enabled
+            || (repo.routing_mode != "rules" && !crate::services::auto_routing::is_automatic(rule))
+        {
             continue;
         }
         if rule.name.is_empty() || rule.name.len() > 1024 || rule.name.chars().any(char::is_control)
@@ -700,6 +709,9 @@ pub fn build(
     if !tun {
         inbounds.push(json!({"tag":"system-proxy","listen":"127.0.0.1","port":metrics_port.checked_add(1).ok_or_else(BackendError::invalid)?,"protocol":"http","settings":{}}));
     }
+    if auto_routing {
+        inbounds.push(json!({"tag":"probe-direct","listen":"127.0.0.1","port":metrics_port.checked_add(3).ok_or_else(BackendError::invalid)?,"protocol":"socks","settings":{"auth":"noauth","udp":false}}));
+    }
     if tun {
         // Capture IPv6 only when the physical network has it; see physical_ipv6_available.
         #[cfg(windows)]
@@ -752,6 +764,10 @@ pub fn build(
         // On Android the access log goes to logcat, one line per connection of every app.
         log: if cfg!(target_os = "android") {
             json!({"loglevel":"warning","access":"none"})
+        } else if auto_routing {
+            // The `info` level names the sniffed domain and the outbound of every
+            // connection, which automatic routing reads (xray::connections).
+            json!({"loglevel":"info"})
         } else {
             json!({"loglevel":"warning"})
         },
