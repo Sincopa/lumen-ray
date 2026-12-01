@@ -59,6 +59,8 @@ pub fn parse(line: &[u8]) -> Option<CoreEvent> {
 /// One event as a line of the tunnel helper's log pipe. In TUN mode the core
 /// runs in the elevated helper, while automatic routing runs in Lumen:
 /// `P <session>`, `F <session>`, `R <session> <port> <outbound or -> <host>`.
+/// Only Windows runs the core in a helper.
+#[cfg(any(windows, test))]
 pub fn encode(event: &CoreEvent) -> Option<String> {
     let token = |value: &str| {
         !value.is_empty()
@@ -88,6 +90,7 @@ pub fn encode(event: &CoreEvent) -> Option<String> {
 }
 
 /// The event `encode` wrote, or `None` for anything else.
+#[cfg(any(windows, test))]
 pub fn decode(record: &str) -> Option<CoreEvent> {
     let mut fields = record.split(' ');
     let kind = fields.next()?;
@@ -115,8 +118,10 @@ pub fn decode(record: &str) -> Option<CoreEvent> {
 }
 
 /// `Route::outbound` of a default route in an encoded event.
+#[cfg(any(windows, test))]
 const NO_OUTBOUND: &str = "-";
 /// Longest host name or outbound tag an encoded event carries.
+#[cfg(any(windows, test))]
 const MAX_TOKEN: usize = 253;
 
 /// Host and port of `tcp:example.com:443`, `udp:[2001:db8::1]:443`.
