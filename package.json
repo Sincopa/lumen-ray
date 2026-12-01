@@ -28,7 +28,8 @@
 		"android:dev": "bash android/scripts/init.sh && tauri android dev",
 		"android:build": "bash android/scripts/build-apk.sh",
 		"android:build:debug": "bash android/scripts/build-apk.sh debug",
-		"release:version": "node src-tauri/build/set-version.mjs"
+		"release:version": "node src-tauri/build/set-version.mjs",
+		"release": "bash src-tauri/build/release.sh"
 	},
 	"engines": {
 		"node": ">=22.12.0"
