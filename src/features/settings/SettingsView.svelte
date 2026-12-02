@@ -43,7 +43,14 @@
 	import PresetsSettings from './pages/PresetsSettings.svelte';
 	import ColorsSettings from './pages/ColorsSettings.svelte';
 	import AppIconSettings from './pages/AppIconSettings.svelte';
+	import KillSwitchSettings from './pages/KillSwitchSettings.svelte';
+	import ProcessPickerView from '../rules/ProcessPickerView.svelte';
 	import { applicationUpdate } from '../../lib/services/applicationUpdate';
+	import {
+		killSwitch,
+		loadKillSwitch,
+		saveKillSwitch,
+	} from '../../lib/services/killSwitch';
 
 	interface Props {
 		onClose?: () => void;
@@ -69,7 +76,14 @@
 		| 'geo'
 		| 'logConsole'
 		| 'presets'
-		| 'colors';
+		| 'colors'
+		| 'killSwitch'
+		| 'killSwitchApps';
+
+	/** The kill switch filters programs with Windows Filtering Platform. */
+	const supportsKillSwitch = supportsTun && isDesktopWindow;
+	// Lumen's own programs and Windows' cannot be blocked (platform/kill_switch.rs).
+	const unblockable = /^[a-z]:\\windows\\|\\(lumen[^\\]*|xray)\.exe$/i;
 
 	let currentSubView = $state<SubView>('main');
 	const updateState = applicationUpdate.state;
@@ -118,6 +132,7 @@
 
 	onMount(() => {
 		void readBattery();
+		if (supportsKillSwitch) void loadKillSwitch();
 		if (resumeScroll !== null) {
 			const top = resumeScroll;
 			resumeScroll = null;
@@ -142,6 +157,10 @@
 	async function back() {
 		if (currentSubView === 'main') {
 			onClose?.();
+			return;
+		}
+		if (currentSubView === 'killSwitchApps') {
+			currentSubView = 'killSwitch';
 			return;
 		}
 		currentSubView = 'main';
@@ -215,6 +234,8 @@
 		logConsole: t('settings.logConsole'),
 		presets: t('settings.presets'),
 		colors: t('settings.customColors'),
+		killSwitch: t('settings.killSwitch'),
+		killSwitchApps: t('settings.killSwitchAdd'),
 	});
 </script>
 
@@ -222,6 +243,7 @@
 	{#key currentSubView}
 		<div
 			class="settings-page"
+			class:picker-page={currentSubView === 'killSwitchApps'}
 			in:screen={{ dir: currentSubView === 'main' ? -1 : 1 }}
 			out:screenOut={{ dir: currentSubView === 'main' ? -1 : 1, pin: true }}
 		>
@@ -407,6 +429,18 @@
 								)}
 								showChevron
 								onclick={() => open('routingMode')}
+							/>
+						{/if}
+						{#if supportsKillSwitch}
+							<SettingRow
+								label={t('settings.killSwitch')}
+								value={t(
+									$killSwitch.enabled
+										? 'settings.killSwitchOn'
+										: 'settings.killSwitchOff',
+								)}
+								showChevron
+								onclick={() => open('killSwitch')}
 							/>
 						{/if}
 						<SettingRow label={t('settings.autoReconnect')}>
@@ -632,6 +666,20 @@
 				<PresetsSettings />
 			{:else if currentSubView === 'colors'}
 				<ColorsSettings />
+			{:else if currentSubView === 'killSwitch'}
+				<KillSwitchSettings onAdd={() => (currentSubView = 'killSwitchApps')} />
+			{:else if currentSubView === 'killSwitchApps'}
+				<!-- The picker brings its own back, search and save bar. -->
+				<ProcessPickerView
+					selectBy="path"
+					selectedProcess={$killSwitch.apps.map((app) => app.path)}
+					hide={(process) => unblockable.test(process.detail)}
+					onSelect={(selected) => {
+						void saveKillSwitch($killSwitch.enabled, selected);
+						currentSubView = 'killSwitch';
+					}}
+					onCancel={() => (currentSubView = 'killSwitch')}
+				/>
 			{/if}
 		</div>
 	{/key}

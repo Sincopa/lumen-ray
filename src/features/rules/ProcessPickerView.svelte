@@ -20,12 +20,18 @@
 
 	interface Props {
 		selectedProcess?: string | string[];
+		/** `path` picks executables by full path (the kill switch), not by name. */
+		selectBy?: 'name' | 'path';
+		/** Programs that cannot be picked are left out of the list. */
+		hide?: (process: ProcessItem) => boolean;
 		onSelect: (processNames: string[]) => void;
 		onCancel: () => void;
 	}
 
 	let {
 		selectedProcess = 'youtube.com/',
+		selectBy = 'name',
+		hide,
 		onSelect,
 		onCancel,
 	}: Props = $props();
@@ -128,13 +134,15 @@
 	const selectedNames = $derived(new Set(selected));
 	// A macOS app is saved as its bundle folder so its helper processes match too.
 	function processKey(process: ProcessItem) {
+		if (selectBy === 'path') return process.detail;
 		return process.id.endsWith('.app/') ? process.id : process.name;
 	}
 	let filteredProcesses = $derived(
 		processes.filter(
 			(p) =>
-				p.name.toLowerCase().includes(normalizedQuery) ||
-				p.detail.toLowerCase().includes(normalizedQuery),
+				!hide?.(p) &&
+				(p.name.toLowerCase().includes(normalizedQuery) ||
+					p.detail.toLowerCase().includes(normalizedQuery)),
 		),
 	);
 
@@ -204,7 +212,8 @@
 	class="process-picker-view"
 	aria-label={t('rules.selectProcess') || 'Выбор процесса'}
 >
-	{#if filteredProcesses.length > 1}
+	<!-- Blocking every running program is never what a path list is for. -->
+	{#if filteredProcesses.length > 1 && selectBy === 'name'}
 		<div class="select-all-row">
 			<button
 				type="button"

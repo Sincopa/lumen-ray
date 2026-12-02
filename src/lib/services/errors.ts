@@ -47,6 +47,9 @@ export const ERROR_CODES = [
 	'vpnPermissionDenied',
 	'vpnRevoked',
 	'noConnectionPlan',
+	'killSwitchInvalid',
+	'killSwitchFailed',
+	'killSwitchUnavailable',
 	'unknown',
 ] as const;
 
@@ -112,6 +115,9 @@ const NATIVE_CODES: Record<string, ErrorCode> = {
 	VPN_REVOKED: 'vpnRevoked',
 	NO_CONNECTION_PLAN: 'noConnectionPlan',
 	APPS_UNAVAILABLE: 'processFailed',
+	KILL_SWITCH_INVALID: 'killSwitchInvalid',
+	KILL_SWITCH_FAILED: 'killSwitchFailed',
+	KILL_SWITCH_UNAVAILABLE: 'killSwitchUnavailable',
 };
 
 export function errorCode(error: unknown): ErrorCode {

@@ -209,6 +209,8 @@ pub fn run() {
             commands::settings::set_settings,
             commands::settings::set_app_icon,
             commands::settings::reset_network_settings,
+            commands::kill_switch::get_kill_switch,
+            commands::kill_switch::set_kill_switch,
             commands::updates::check_core_update,
             commands::updates::install_core_update,
             commands::updates::check_application_update,
@@ -287,6 +289,8 @@ pub fn run() {
             }
             if !ui_smoke {
                 services::vpn_service::monitor(state.clone(), app.handle().clone());
+                #[cfg(windows)]
+                commands::kill_switch::restore(state.clone());
                 // Adopts a tunnel Always-on, the tile or boot started before the UI.
                 #[cfg(target_os = "android")]
                 platform::android::watch(state.clone(), app.handle().clone());

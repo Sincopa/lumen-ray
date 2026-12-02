@@ -409,3 +409,10 @@
 		color: #161616;
 	}
 }
+
+/* Settings > Kill switch > Add a program: the process list fills the window
+   and scrolls on its own under the page title. */
+.settings-view .settings-page.picker-page {
+	flex: 1;
+	min-height: 0;
+}

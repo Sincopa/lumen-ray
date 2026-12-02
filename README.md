@@ -30,7 +30,9 @@ No subscription yet, home, connected and servers; then subscriptions, rules and 
 
 Lumen does not include a subscription.
 
-**System proxy** is enough for browsers and other programs that follow the Windows proxy setting. **TUN** covers more traffic. Windows asks for administrator approval when the adapter starts. Switch this in **Settings → Network → Working Mode**. There is no kill switch: disconnect in the app when you want traffic to go out normally again.
+**System proxy** is enough for browsers and other programs that follow the Windows proxy setting. **TUN** covers more traffic. Windows asks for administrator approval when the adapter starts. Switch this in **Settings → Network → Working Mode**.
+
+**Settings → Network → Kill switch** keeps chosen programs offline whenever they would go around the VPN: when the VPN is off or drops, when Lumen is closed, and after a restart. Add a program while it is running. It still reaches the local network. In System proxy mode a listed program can only go online through Lumen's proxy, so one that ignores the proxy setting needs TUN. Windows asks once for administrator approval to install the Lumen Tunnel service, which holds the filters. Uninstalling Lumen removes them.
 
 The first launch can show a SmartScreen warning. The app is signed with a certificate that other computers do not trust yet.
 

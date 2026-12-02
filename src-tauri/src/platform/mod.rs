@@ -14,6 +14,8 @@ pub mod helper_log;
 #[cfg(windows)]
 pub mod icons;
 #[cfg(windows)]
+pub mod kill_switch;
+#[cfg(windows)]
 pub mod network;
 #[cfg(target_os = "macos")]
 #[path = "macos/network.rs"]

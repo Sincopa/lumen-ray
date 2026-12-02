@@ -210,7 +210,22 @@
 		"appIcon_blue": "Синяя иконка",
 		"appIcon_teal": "Бирюзовая иконка",
 		"appIcon_purple": "Фиолетовая иконка",
-		"appIcon_rainbow": "Радужная иконка"
+		"appIcon_rainbow": "Радужная иконка",
+		"killSwitch": "Kill switch",
+		"killSwitchOn": "Вкл",
+		"killSwitchOff": "Выкл",
+		"killSwitchToggle": "Блокировать без VPN",
+		"killSwitchApps": "Программы",
+		"killSwitchAdd": "Добавить программу",
+		"killSwitchRemove": "Убрать {name}",
+		"killSwitchMissing": "Файл не найден. Добавьте программу заново из её нового места.",
+		"killSwitchEmpty": "Добавьте программы, которые не должны выходить в интернет без VPN. Программа должна быть запущена, чтобы появиться в списке.",
+		"killSwitchHint": "Программы из списка выходят в интернет только через Lumen. Если VPN выключен, оборвался или Lumen закрыт, они остаются без интернета, пока VPN не вернётся, даже после перезагрузки. Локальная сеть продолжает работать.",
+		"killSwitchProxyHint": "Режим системного прокси: эти программы выходят в интернет только через прокси Lumen. Программа, которая не использует системный прокси, останется без интернета даже при подключении; для неё включите TUN.",
+		"killSwitchAdmin": "Windows один раз попросит права администратора, чтобы установить службу Lumen Tunnel, которая держит фильтры.",
+		"killSwitchInactive": "Сейчас Windows не держит фильтры для этого списка.",
+		"killSwitchReapply": "Применить снова",
+		"killSwitchDenied": "Запрос Windows отклонён, ничего не изменилось. Попробуйте снова и нажмите «Да»."
 	},
 	"demo": {
 		"notice": "Демо-режим · трафик не защищён",
@@ -267,7 +282,10 @@
 		"INVALID_GEO_TAG": "Недопустимый тег. Используйте латинские буквы, цифры, _, -, !, @",
 		"vpnPermissionDenied": "Разрешите Lumen создать VPN-подключение в системном запросе Android. (VPN_PERMISSION_DENIED)",
 		"vpnRevoked": "Android отключил VPN: запущен другой VPN или разрешение отозвано в настройках. Подключитесь снова. (VPN_REVOKED)",
-		"noConnectionPlan": "Откройте Lumen и подключитесь один раз, чтобы плитка и автозапуск знали сервер. (NO_CONNECTION_PLAN)"
+		"noConnectionPlan": "Откройте Lumen и подключитесь один раз, чтобы плитка и автозапуск знали сервер. (NO_CONNECTION_PLAN)",
+		"killSwitchInvalid": "Эту программу нельзя добавить в kill switch. Выберите программу не из папки Windows и не Lumen. (KILL_SWITCH_INVALID)",
+		"killSwitchFailed": "Windows не приняла фильтры kill switch. Попробуйте ещё раз. (KILL_SWITCH_FAILED)",
+		"killSwitchUnavailable": "Для kill switch нужна служба Lumen Tunnel. Разрешите её установку, когда Windows спросит, и проверьте, что служба не отключена. (KILL_SWITCH_UNAVAILABLE)"
 	},
 	"presets": {
 		"requiresProxy": "Требуется активная подписка или сервер для VPN-правил",

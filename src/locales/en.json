@@ -210,7 +210,22 @@
 		"appIcon_blue": "Blue icon",
 		"appIcon_teal": "Turquoise icon",
 		"appIcon_purple": "Purple icon",
-		"appIcon_rainbow": "Rainbow icon"
+		"appIcon_rainbow": "Rainbow icon",
+		"killSwitch": "Kill switch",
+		"killSwitchOn": "On",
+		"killSwitchOff": "Off",
+		"killSwitchToggle": "Block without VPN",
+		"killSwitchApps": "Programs",
+		"killSwitchAdd": "Add a program",
+		"killSwitchRemove": "Remove {name}",
+		"killSwitchMissing": "File not found. Add the program again from its new location.",
+		"killSwitchEmpty": "Add the programs that must never go online without the VPN. A program has to be running to appear in the list.",
+		"killSwitchHint": "Listed programs reach the internet only through Lumen. When the VPN is off or drops, or Lumen is closed, they stay offline until the VPN is back, even after a restart. The local network keeps working.",
+		"killSwitchProxyHint": "System proxy mode: these programs can go online only through Lumen's proxy. A program that ignores the system proxy stays offline even while connected; use TUN for it.",
+		"killSwitchAdmin": "Windows asks once for administrator permission to install the Lumen Tunnel service, which keeps the filters.",
+		"killSwitchInactive": "Windows does not hold the filters for this list right now.",
+		"killSwitchReapply": "Apply again",
+		"killSwitchDenied": "The Windows prompt was declined, so nothing changed. Try again and choose Yes."
 	},
 	"demo": {
 		"notice": "Demo mode · traffic is not protected",
@@ -267,7 +282,10 @@
 		"INVALID_GEO_TAG": "Invalid tag. Use Latin letters, digits, _, -, !, @",
 		"vpnPermissionDenied": "Allow Lumen to create a VPN connection in the Android prompt. (VPN_PERMISSION_DENIED)",
 		"vpnRevoked": "Android turned the VPN off: another VPN started or the permission was revoked in settings. Connect again. (VPN_REVOKED)",
-		"noConnectionPlan": "Open Lumen and connect once so the tile and auto-connect know the server. (NO_CONNECTION_PLAN)"
+		"noConnectionPlan": "Open Lumen and connect once so the tile and auto-connect know the server. (NO_CONNECTION_PLAN)",
+		"killSwitchInvalid": "This program cannot be added to the kill switch. Choose a program outside the Windows folder, other than Lumen. (KILL_SWITCH_INVALID)",
+		"killSwitchFailed": "Windows did not accept the kill switch filters. Try again. (KILL_SWITCH_FAILED)",
+		"killSwitchUnavailable": "The kill switch needs the Lumen Tunnel service. Allow it when Windows asks, and check that the service is not disabled. (KILL_SWITCH_UNAVAILABLE)"
 	},
 	"presets": {
 		"requiresProxy": "Requires an active subscription or server for VPN rules",

@@ -281,6 +281,19 @@ pub struct Repository {
     /// add them again.
     #[serde(default)]
     pub auto_routing_ignored: Vec<String>,
+    #[serde(default)]
+    pub kill_switch: KillSwitch,
+}
+/// Programs that may reach the network only through Lumen (Windows; see
+/// platform::kill_switch). The list stays while the switch is off.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KillSwitch {
+    #[serde(default)]
+    pub enabled: bool,
+    /// Full paths of the programs' executables.
+    #[serde(default)]
+    pub apps: Vec<String>,
 }
 impl Default for Repository {
     fn default() -> Self {
@@ -299,6 +312,7 @@ impl Default for Repository {
             discord_voice_routes: BTreeMap::new(),
             balancer_leads: BTreeMap::new(),
             auto_routing_ignored: Vec::new(),
+            kill_switch: KillSwitch::default(),
         }
     }
 }
