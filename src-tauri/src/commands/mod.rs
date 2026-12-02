@@ -2,6 +2,7 @@ pub mod catalog;
 pub mod deep_link;
 pub mod device;
 pub mod geo;
+pub mod kill_switch;
 pub mod log_console;
 pub mod notifications;
 pub mod settings;

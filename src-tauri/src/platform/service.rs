@@ -92,7 +92,13 @@ const BINARY: &str = "lumen-tunnel-service.exe";
 const PIPE: &str = r"\\.\pipe\lumen-tunnel-service";
 /// "LUMN" and the hello layout; a client with another layout is another build.
 const MAGIC: u32 = 0x4C55_4D4E;
-const PROTOCOL: u32 = 1;
+/// 2: the hello ends with the kind of request.
+const PROTOCOL: u32 = 2;
+/// A tunnel session (`helper::serve_session`).
+pub const KIND_TUNNEL: u8 = 0;
+/// A kill switch change (`kill_switch::serve`). It does not wait for the
+/// tunnel session, which holds its turn for as long as Lumen is connected.
+pub const KIND_KILL_SWITCH: u8 = 1;
 /// The service exits this long after its last session ended.
 const IDLE_EXIT: Duration = Duration::from_secs(5 * 60);
 
@@ -351,6 +357,8 @@ struct Shared {
     last: std::sync::Mutex<Instant>,
     /// One tunnel session at a time: there is one LumenTun adapter.
     turn: tokio::sync::Mutex<()>,
+    /// One kill switch change at a time.
+    filters: tokio::sync::Mutex<()>,
 }
 
 async fn serve(mut stop: watch::Receiver<bool>) {
@@ -364,6 +372,7 @@ async fn serve(mut stop: watch::Receiver<bool>) {
         active: AtomicUsize::new(0),
         last: std::sync::Mutex::new(Instant::now()),
         turn: tokio::sync::Mutex::new(()),
+        filters: tokio::sync::Mutex::new(()),
     });
     let Ok(mut server) = create_pipe(true) else {
         return;
@@ -417,10 +426,16 @@ async fn accept(mut pipe: NamedPipeServer, shared: &Shared) {
         let protocol = pipe.read_u32().await?;
         let mut id = [0u8; 36];
         pipe.read_exact(&mut id).await?;
-        Ok::<_, std::io::Error>((magic, protocol, id))
+        // An older client ends its hello here; it is told to reinstall below.
+        let kind = if protocol == PROTOCOL {
+            pipe.read_u8().await?
+        } else {
+            KIND_TUNNEL
+        };
+        Ok::<_, std::io::Error>((magic, protocol, id, kind))
     })
     .await;
-    let Ok(Ok((magic, protocol, id))) = hello else {
+    let Ok(Ok((magic, protocol, id, kind))) = hello else {
         return;
     };
     if magic != MAGIC {
@@ -443,6 +458,22 @@ async fn accept(mut pipe: NamedPipeServer, shared: &Shared) {
     // Another build would bring other hashes and another config builder.
     if protocol != PROTOCOL || digest(&image) != Some(shared.own) {
         let _ = pipe.write_u8(REINSTALL).await;
+        return;
+    }
+    if kind == KIND_KILL_SWITCH {
+        let Ok(_change) = tokio::time::timeout(Duration::from_secs(30), shared.filters.lock()).await
+        else {
+            let _ = pipe.write_u8(BUSY).await;
+            return;
+        };
+        if pipe.write_u8(READY).await.is_ok() {
+            if let Err(failure) = super::kill_switch::serve(&mut pipe, &image).await {
+                log::warn!("Kill switch change failed: {}", failure.message);
+            }
+        }
+        return;
+    }
+    if kind != KIND_TUNNEL {
         return;
     }
     let Ok(_turn) = tokio::time::timeout(Duration::from_secs(30), shared.turn.lock()).await else {
@@ -578,8 +609,8 @@ async fn connect_pipe(wait: Duration) -> Option<NamedPipeClient> {
     }
 }
 
-/// Connect to the service and introduce this build.
-pub async fn open() -> Opened {
+/// Connect to the service and introduce this build and the kind of request.
+pub async fn open(kind: u8) -> Opened {
     if INSTALL_FAILED.load(Ordering::SeqCst) {
         return Opened::Unavailable;
     }
@@ -612,16 +643,22 @@ pub async fn open() -> Opened {
         return Opened::Unavailable;
     }
     let id = uuid::Uuid::new_v4().to_string();
-    let log_pipe = ServerOptions::new()
-        .first_pipe_instance(true)
-        .reject_remote_clients(true)
-        .access_outbound(false)
-        .create(super::helper_log::pipe_name(&id))
-        .ok();
+    // Only a tunnel session relays the service's log to Lumen.
+    let log_pipe = (kind == KIND_TUNNEL)
+        .then(|| {
+            ServerOptions::new()
+                .first_pipe_instance(true)
+                .reject_remote_clients(true)
+                .access_outbound(false)
+                .create(super::helper_log::pipe_name(&id))
+                .ok()
+        })
+        .flatten();
     let hello = async {
         pipe.write_u32(MAGIC).await?;
         pipe.write_u32(PROTOCOL).await?;
         pipe.write_all(id.as_bytes()).await?;
+        pipe.write_u8(kind).await?;
         pipe.read_u8().await
     };
     // The service may first finish another session's teardown.
@@ -861,8 +898,12 @@ pub fn install() -> i32 {
     }
 }
 
-/// `--lumen-uninstall-service`, run elevated by the uninstaller.
+/// `--lumen-uninstall-service`, run elevated by the uninstaller. It also
+/// removes the kill switch filters, which only the service installs.
 pub fn uninstall() -> i32 {
+    if super::kill_switch::clear().is_err() {
+        log::warn!("Kill switch filters could not be removed");
+    }
     let result = (|| unsafe {
         let manager = ServiceHandle::new(OpenSCManagerW(
             std::ptr::null(),

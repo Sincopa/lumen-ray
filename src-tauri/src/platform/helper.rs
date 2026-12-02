@@ -396,7 +396,7 @@ async fn start_internal(
 /// Without the service, a helper process asks for this session only.
 async fn connect(started_at: Instant) -> Result<Link> {
     use super::service::Opened;
-    let mut opened = super::service::open().await;
+    let mut opened = super::service::open(super::service::KIND_TUNNEL).await;
     if matches!(opened, Opened::Install) {
         match super::service::install_elevated().await {
             Ok(()) => {
@@ -404,7 +404,7 @@ async fn connect(started_at: Instant) -> Result<Link> {
                     "VPN timing: tunnel service installed {} ms",
                     started_at.elapsed().as_millis()
                 );
-                opened = super::service::open().await;
+                opened = super::service::open(super::service::KIND_TUNNEL).await;
             }
             // The user declined: do not ask a second time for a helper.
             Err(failure) if failure.code == "PERMISSION_DENIED" => return Err(failure),
@@ -495,7 +495,7 @@ async fn read_asset<R: AsyncRead + Unpin>(reader: &mut R, limit: usize) -> Resul
     reader.read_exact(&mut bytes).await.map_err(|_| error())?;
     Ok(bytes)
 }
-async fn write_frame<W: AsyncWrite + Unpin>(writer: &mut W, bytes: &[u8]) -> Result<()> {
+pub(super) async fn write_frame<W: AsyncWrite + Unpin>(writer: &mut W, bytes: &[u8]) -> Result<()> {
     if bytes.len() > 8 * 1024 * 1024 {
         return Err(error());
     }
@@ -506,7 +506,7 @@ async fn write_frame<W: AsyncWrite + Unpin>(writer: &mut W, bytes: &[u8]) -> Res
     writer.write_all(bytes).await.map_err(|_| error())?;
     Ok(())
 }
-async fn read_frame<R: AsyncRead + Unpin>(reader: &mut R) -> Result<Vec<u8>> {
+pub(super) async fn read_frame<R: AsyncRead + Unpin>(reader: &mut R) -> Result<Vec<u8>> {
     let size = reader.read_u32().await.map_err(|_| error())? as usize;
     if size > 8 * 1024 * 1024 {
         return Err(error());
