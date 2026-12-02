@@ -86,9 +86,11 @@ signed_apks() {
 runs_url="https://github.com/Sincopa/lumen-ray/actions/runs"
 
 # The latest run of workflow $1 on branch or tag $2 for commit $3, if any.
+# The branch is matched here: `gh run list --branch` leaves out runs GitHub
+# started minutes ago, so a fresh dispatch looked like it never appeared.
 find_run() {
-	retry gh run list --workflow "$1" --branch "$2" --limit 30 \
-		--json databaseId,headSha --jq ".[] | select(.headSha == \"$3\") | .databaseId" | head -1
+	retry gh run list --workflow "$1" --limit 30 --json databaseId,headSha,headBranch \
+		--jq ".[] | select(.headSha == \"$3\" and .headBranch == \"$2\") | .databaseId" | head -1
 }
 
 # Wait up to two minutes for that run to appear; prints its id.
