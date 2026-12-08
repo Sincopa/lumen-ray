@@ -311,9 +311,23 @@ pub struct Repository {
 pub struct KillSwitch {
     #[serde(default)]
     pub enabled: bool,
-    /// Full paths of the programs' executables.
+    /// Full paths of the programs' executables. A program with a version in
+    /// its path is kept at its newest version.
     #[serde(default)]
     pub apps: Vec<String>,
+    /// Programs Lumen added because a listed one started them and they are a
+    /// part of it: lower-case path to the listed program's file name.
+    #[serde(default)]
+    pub origins: BTreeMap<String, String>,
+    /// Lower-case paths the user removed from the list or dismissed: Lumen
+    /// neither adds them again nor suggests them.
+    #[serde(default)]
+    pub ignored: Vec<String>,
+    /// Lower-case paths of the files the filters Lumen last installed block:
+    /// Lumen may not read the filters themselves. `None` in settings saved
+    /// before Lumen kept it, whose filters name `apps` as they are.
+    #[serde(default)]
+    pub filtered: Option<Vec<String>>,
 }
 impl Default for Repository {
     fn default() -> Self {

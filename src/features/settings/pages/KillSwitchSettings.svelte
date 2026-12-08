@@ -1,16 +1,20 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import SettingRow from '../../../components/SettingRow.svelte';
 	import ToggleSwitch from '../../../components/ToggleSwitch.svelte';
 	import SettingHint from '../ui/SettingHint.svelte';
 	import fileIcon from '../../../assets/icons/file.svg';
 	import closeIcon from '../../../assets/icons/close.svg';
+	import plusIcon from '../../../assets/icons/plus.svg';
 	import { runtime } from '../../../lib/runtime';
 	import { t } from '../../../lib/i18n';
 	import { nativeSettings } from '../../../lib/services/settings';
 	import {
+		dismissKillSwitchSuggestion,
 		killSwitch,
 		killSwitchBusy,
 		killSwitchError,
+		refreshKillSwitchStatus,
 		saveKillSwitch,
 	} from '../../../lib/services/killSwitch';
 
@@ -28,6 +32,13 @@
 			$killSwitch.active === false &&
 			$killSwitch.apps.some((app) => !app.missing),
 	);
+	// Filters with nothing on to keep them: settings that were lost or not saved.
+	let leftover = $derived(
+		(!$killSwitch.enabled || $killSwitch.apps.length === 0) &&
+			$killSwitch.active === true,
+	);
+
+	onMount(() => void refreshKillSwitchStatus());
 	let errorText = $derived(
 		$killSwitchError === 'permissionDenied'
 			? t('settings.killSwitchDenied')
@@ -42,6 +53,11 @@
 			paths.filter((known) => known !== path),
 		);
 	}
+
+	// Programs listed ones started; only shown while the switch is on.
+	let suggestions = $derived(
+		$killSwitch.enabled ? $killSwitch.suggestions : [],
+	);
 </script>
 
 <section class="settings-section">
@@ -73,9 +89,24 @@
 					{/if}
 				</span>
 				<span class="ks-text">
-					<span class="ks-name">{app.name}</span>
-					<span class="ks-path" class:ks-missing={app.missing} title={app.path}>
-						{app.missing ? t('settings.killSwitchMissing') : app.path}
+					<span class="ks-name">
+						{app.name}
+						{#if app.origin}
+							<span class="ks-origin">
+								{t('settings.killSwitchPartOf', { name: app.origin })}
+							</span>
+						{/if}
+					</span>
+					<span
+						class="ks-path"
+						class:ks-missing={app.missing || app.unprotected}
+						title={app.path}
+					>
+						{app.missing
+							? t('settings.killSwitchMissing')
+							: app.unprotected
+								? t('settings.killSwitchUnprotected')
+								: app.path}
 					</span>
 				</span>
 				<button
@@ -97,8 +128,62 @@
 	</div>
 	{#if $killSwitch.apps.length === 0}
 		<SettingHint text={t('settings.killSwitchEmpty')} />
+	{:else}
+		<SettingHint text={t('settings.killSwitchVersions')} />
 	{/if}
 </section>
+
+{#if suggestions.length > 0}
+	<section class="settings-section">
+		<h2 class="section-title">{t('settings.killSwitchSuggested')}</h2>
+		<div class="settings-group">
+			{#each suggestions as suggestion (suggestion.path)}
+				<div class="ks-app">
+					<span class="ks-icon">
+						{#if suggestion.icon}
+							<img src={suggestion.icon} alt="" class="ks-icon-img" />
+						{:else}
+							<img src={fileIcon} alt="" width="24" height="24" />
+						{/if}
+					</span>
+					<span class="ks-text">
+						<span class="ks-name">{suggestion.name}</span>
+						<span class="ks-path" title={suggestion.path}>
+							{t('settings.killSwitchStartedBy', { name: suggestion.origin })}
+						</span>
+					</span>
+					<button
+						type="button"
+						class="ks-remove"
+						aria-label={t('settings.killSwitchSuggestionAdd', {
+							name: suggestion.name,
+						})}
+						disabled={locked}
+						onclick={() =>
+							void saveKillSwitch($killSwitch.enabled, [
+								...paths,
+								suggestion.path,
+							])}
+					>
+						<img src={plusIcon} alt="" width="16" height="16" />
+					</button>
+					<button
+						type="button"
+						class="ks-remove"
+						aria-label={t('settings.killSwitchSuggestionDismiss', {
+							name: suggestion.name,
+						})}
+						disabled={locked}
+						onclick={() => void dismissKillSwitchSuggestion(suggestion.path)}
+					>
+						<img src={closeIcon} alt="" width="16" height="16" />
+					</button>
+				</div>
+			{/each}
+		</div>
+		<SettingHint text={t('settings.killSwitchSuggestedHint')} />
+	</section>
+{/if}
 
 <SettingHint text={errorText} alert />
 {#if inactive && !$killSwitchBusy}
@@ -108,6 +193,25 @@
 			label={t('settings.killSwitchReapply')}
 			showChevron
 			onclick={() => void saveKillSwitch(true, paths)}
+		/>
+	</div>
+{:else if $killSwitch.pending && !$killSwitchBusy}
+	<SettingHint text={t('settings.killSwitchPending')} alert />
+	<div class="settings-group">
+		<SettingRow
+			label={t('settings.killSwitchReapply')}
+			showChevron
+			onclick={() => void saveKillSwitch(true, paths)}
+		/>
+	</div>
+{:else if leftover && !$killSwitchBusy}
+	<SettingHint text={t('settings.killSwitchLeftover')} alert />
+	<div class="settings-group">
+		<!-- Saving the state as it is removes filters it does not need. -->
+		<SettingRow
+			label={t('settings.killSwitchClear')}
+			showChevron
+			onclick={() => void saveKillSwitch($killSwitch.enabled, paths)}
 		/>
 	</div>
 {/if}
@@ -159,6 +263,11 @@
 		color: #fff;
 	}
 	.ks-path {
+		font-size: 12px;
+		color: rgba(255, 255, 255, 0.45);
+	}
+	.ks-origin {
+		margin-left: 6px;
 		font-size: 12px;
 		color: rgba(255, 255, 255, 0.45);
 	}

@@ -63,6 +63,9 @@ pub fn run_helper_if_requested() -> bool {
         }
         Some("--lumen-install-service") => std::process::exit(platform::service::install()),
         Some("--lumen-uninstall-service") => std::process::exit(platform::service::uninstall()),
+        Some("--lumen-clear-kill-switch") => {
+            std::process::exit(platform::kill_switch::clear_through_service())
+        }
         // The service copy in Program Files is not a Lumen installation.
         _ if platform::service::is_service_binary() => return true,
         _ => {}
@@ -211,6 +214,8 @@ pub fn run() {
             commands::settings::reset_network_settings,
             commands::kill_switch::get_kill_switch,
             commands::kill_switch::set_kill_switch,
+            commands::kill_switch::get_kill_switch_status,
+            commands::kill_switch::dismiss_kill_switch_suggestion,
             commands::updates::check_core_update,
             commands::updates::install_core_update,
             commands::updates::check_application_update,
@@ -290,7 +295,7 @@ pub fn run() {
             if !ui_smoke {
                 services::vpn_service::monitor(state.clone(), app.handle().clone());
                 #[cfg(windows)]
-                commands::kill_switch::restore(state.clone());
+                commands::kill_switch::watch(state.clone(), app.handle().clone());
                 // Adopts a tunnel Always-on, the tile or boot started before the UI.
                 #[cfg(target_os = "android")]
                 platform::android::watch(state.clone(), app.handle().clone());

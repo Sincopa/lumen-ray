@@ -49,6 +49,7 @@
 	import {
 		killSwitch,
 		loadKillSwitch,
+		mergePicked,
 		saveKillSwitch,
 	} from '../../lib/services/killSwitch';
 
@@ -86,6 +87,8 @@
 	const unblockable = /^[a-z]:\\windows\\|\\(lumen[^\\]*|xray)\.exe$/i;
 
 	let currentSubView = $state<SubView>('main');
+	/** The list when the program picker opened. */
+	let pickedFrom = $state<string[]>([]);
 	const updateState = applicationUpdate.state;
 	let scroller = $state<HTMLDivElement | null>(null);
 	let mainScroll = 0;
@@ -667,15 +670,25 @@
 			{:else if currentSubView === 'colors'}
 				<ColorsSettings />
 			{:else if currentSubView === 'killSwitch'}
-				<KillSwitchSettings onAdd={() => (currentSubView = 'killSwitchApps')} />
+				<KillSwitchSettings
+					onAdd={() => {
+						pickedFrom = $killSwitch.apps.map((app) => app.path);
+						currentSubView = 'killSwitchApps';
+					}}
+				/>
 			{:else if currentSubView === 'killSwitchApps'}
 				<!-- The picker brings its own back, search and save bar. -->
 				<ProcessPickerView
 					selectBy="path"
-					selectedProcess={$killSwitch.apps.map((app) => app.path)}
+					selectedProcess={pickedFrom}
 					hide={(process) => unblockable.test(process.detail)}
 					onSelect={(selected) => {
-						void saveKillSwitch($killSwitch.enabled, selected);
+						// Lumen may have changed the list while the picker was open.
+						const current = $killSwitch.apps.map((app) => app.path);
+						void saveKillSwitch(
+							$killSwitch.enabled,
+							mergePicked(pickedFrom, selected, current),
+						);
 						currentSubView = 'killSwitch';
 					}}
 					onCancel={() => (currentSubView = 'killSwitch')}

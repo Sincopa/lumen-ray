@@ -10,8 +10,14 @@
 //! disconnects, when Lumen crashes or is closed, and after a reboot. Turning
 //! the switch off, or uninstalling Lumen, removes them.
 //!
-//! Only the Lumen Tunnel service changes the filters (`serve`); Lumen sends it
-//! the list (`request`).
+//! Windows names a program by its path, which needs the file to exist. A
+//! listed program whose file is gone (its disk is not connected, it is being
+//! reinstalled) keeps the identity it was already blocked by, so it is still
+//! blocked when it comes back to the same path.
+//!
+//! Only the Lumen Tunnel service changes or reads the filters (`serve`); Lumen
+//! sends it the list or asks for their state (`request`, `status`). Lumen runs
+//! without administrator rights and may not read them itself.
 use crate::domain::errors::{BackendError, Result};
 use std::{
     net::{Ipv4Addr, Ipv6Addr},
@@ -31,8 +37,11 @@ use windows_sys::{
     },
 };
 
-/// More programs than anyone lists by hand; it bounds the filter size.
-pub const MAX_APPS: usize = 64;
+/// More programs than anyone lists by hand.
+pub const MAX_LISTED: usize = 64;
+/// Files the service filters: the listed programs and their other installed
+/// versions (see kill_switch_scope). It bounds the filter size.
+pub const MAX_APPS: usize = 256;
 const MAX_PATH_LENGTH: usize = 1024;
 
 const PROVIDER: GUID = GUID::from_u128(0x3d6f8b42_9c1e_4f7a_b5d3_7e2a91c40001);
@@ -247,21 +256,63 @@ impl Drop for Engine {
     }
 }
 
-/// The identity Windows gives a program file; the file must exist.
-struct AppId(*mut FWP_BYTE_BLOB);
-impl AppId {
-    fn resolve(path: &str) -> Option<Self> {
-        let path = wide(path);
-        let mut blob: *mut FWP_BYTE_BLOB = std::ptr::null_mut();
-        let status = unsafe { FwpmGetAppIdFromFileName0(path.as_ptr(), &mut blob) };
-        (status == 0 && !blob.is_null()).then_some(Self(blob))
-    }
+/// The identity Windows gives a program file: its NT path in lower case, as
+/// UTF-16 with the terminating zero (`\device\harddiskvolume4\games\game.exe`).
+type AppId = Vec<u8>;
+
+fn same_guid(left: &GUID, right: &GUID) -> bool {
+    (left.data1, left.data2, left.data3, left.data4)
+        == (right.data1, right.data2, right.data3, right.data4)
 }
-impl Drop for AppId {
-    fn drop(&mut self) {
-        let mut memory = self.0 as *mut std::ffi::c_void;
+
+/// The bytes of a blob Windows returned.
+///
+/// # Safety
+/// `blob` is null or points to a valid `FWP_BYTE_BLOB`.
+unsafe fn blob_bytes(blob: *const FWP_BYTE_BLOB) -> Option<AppId> {
+    if blob.is_null() || (*blob).data.is_null() || (*blob).size == 0 {
+        return None;
+    }
+    Some(std::slice::from_raw_parts((*blob).data, (*blob).size as usize).to_vec())
+}
+
+/// The identity of an existing program file; `None` when the file is missing.
+fn app_id(path: &str) -> Option<AppId> {
+    let path = wide(path);
+    let mut blob: *mut FWP_BYTE_BLOB = std::ptr::null_mut();
+    let status = unsafe { FwpmGetAppIdFromFileName0(path.as_ptr(), &mut blob) };
+    let id = if status == 0 {
+        unsafe { blob_bytes(blob) }
+    } else {
+        None
+    };
+    if !blob.is_null() {
+        let mut memory = blob as *mut std::ffi::c_void;
         unsafe { FwpmFreeMemory0(&mut memory) };
     }
+    id
+}
+
+/// `D:\Games\game.exe` -> `\games\game.exe`: the part of a program's path its
+/// identity keeps, whatever volume the drive letter names at the moment.
+fn path_tail(path: &str) -> Option<String> {
+    let path = lower(Path::new(path));
+    let path = path.strip_prefix(r"\\?\").unwrap_or(&path);
+    let bytes = path.as_bytes();
+    (bytes.len() > 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\')
+        .then(|| path[2..].to_owned())
+}
+
+/// `\device\harddiskvolume7\games\game.exe` -> `\games\game.exe`.
+fn id_tail(id: &[u8]) -> Option<String> {
+    let units: Vec<u16> = id
+        .chunks_exact(2)
+        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .collect();
+    let text = String::from_utf16(&units).ok()?.to_lowercase();
+    let rest = text.trim_end_matches('\0').strip_prefix(r"\device\")?;
+    let volume_end = rest.find('\\')?;
+    Some(rest[volume_end..].to_owned())
 }
 
 fn v4_mask((address, prefix): (Ipv4Addr, u8)) -> FWP_V4_ADDR_AND_MASK {
@@ -306,15 +357,23 @@ unsafe fn add_filter(
     apps: &[AppId],
 ) -> Result<()> {
     let (mut v4, mut v6) = ranges(kind, family);
+    // Windows copies the values; it never writes through these pointers.
+    let mut blobs: Vec<FWP_BYTE_BLOB> = apps
+        .iter()
+        .map(|app| FWP_BYTE_BLOB {
+            size: app.len() as u32,
+            data: app.as_ptr() as *mut u8,
+        })
+        .collect();
     let mut conditions: Vec<FWPM_FILTER_CONDITION0> =
         Vec::with_capacity(apps.len() + v4.len() + v6.len() + 1);
-    for app in apps {
+    for blob in &mut blobs {
         conditions.push(FWPM_FILTER_CONDITION0 {
             fieldKey: FWPM_CONDITION_ALE_APP_ID,
             matchType: FWP_MATCH_EQUAL,
             conditionValue: FWP_CONDITION_VALUE0 {
                 r#type: FWP_BYTE_BLOB_TYPE,
-                Anonymous: FWP_CONDITION_VALUE0_0 { byteBlob: app.0 },
+                Anonymous: FWP_CONDITION_VALUE0_0 { byteBlob: blob },
             },
         });
     }
@@ -452,40 +511,102 @@ unsafe fn remove_owner(engine: &Engine) -> Result<()> {
     )
 }
 
-/// Replace the filters with ones for `apps` (already validated). Needs
-/// administrator rights. Returns the programs whose file is missing: they get
-/// no filter, and a missing file cannot connect from that path anyway. An
-/// empty list, or one with no existing file, removes every filter.
-pub fn apply(apps: &[String]) -> Result<Vec<String>> {
-    let mut ids = Vec::new();
-    let mut missing = Vec::new();
-    for app in apps {
-        match AppId::resolve(app) {
-            Some(id) => ids.push(id),
-            None => missing.push(app.clone()),
-        }
+/// The programs the installed filters hold. Every filter lists the same ones;
+/// this reads the IPv4 connect block.
+fn installed_ids(engine: &Engine) -> Vec<AppId> {
+    let key = filter_key(0, KINDS.len() - 1);
+    let mut filter: *mut FWPM_FILTER0 = std::ptr::null_mut();
+    let status = unsafe { FwpmFilterGetByKey0(engine.0, &key, &mut filter) };
+    if filter.is_null() {
+        return Vec::new();
     }
-    let engine = Engine::open()?;
-    engine.transaction(|| unsafe {
-        remove_filters(&engine)?;
-        if ids.is_empty() {
-            return remove_owner(&engine);
+    let mut ids = Vec::new();
+    unsafe {
+        let count = (*filter).numFilterConditions as usize;
+        if status == 0 && count > 0 && !(*filter).filterCondition.is_null() {
+            for condition in std::slice::from_raw_parts((*filter).filterCondition, count) {
+                if same_guid(&condition.fieldKey, &FWPM_CONDITION_ALE_APP_ID)
+                    && condition.conditionValue.r#type == FWP_BYTE_BLOB_TYPE
+                {
+                    ids.extend(blob_bytes(condition.conditionValue.Anonymous.byteBlob));
+                }
+            }
         }
-        add_owner(&engine)?;
+        let mut memory = filter as *mut std::ffi::c_void;
+        FwpmFreeMemory0(&mut memory);
+    }
+    ids
+}
+
+/// Replace every filter with ones for `ids`; an empty list removes them all.
+fn install(engine: &Engine, ids: &[AppId]) -> Result<()> {
+    engine.transaction(|| unsafe {
+        remove_filters(engine)?;
+        if ids.is_empty() {
+            return remove_owner(engine);
+        }
+        add_owner(engine)?;
         for (index, (layer, family)) in LAYERS.iter().enumerate() {
             for (kind_index, kind) in KINDS.iter().enumerate() {
                 add_filter(
-                    &engine,
+                    engine,
                     filter_key(index, kind_index),
                     *layer,
                     *family,
                     *kind,
-                    &ids,
+                    ids,
                 )?;
             }
         }
         Ok(())
-    })?;
+    })
+}
+
+/// The identities for `apps`. A program whose file is missing keeps the
+/// identity the filters `previous` already hold for its path, if any.
+fn identities(
+    apps: &[String],
+    previous: &[AppId],
+    resolve: impl Fn(&str) -> Option<AppId>,
+) -> (Vec<AppId>, Vec<String>) {
+    let mut ids: Vec<AppId> = Vec::new();
+    let mut missing = Vec::new();
+    for app in apps {
+        let found: Vec<AppId> = match resolve(app) {
+            Some(id) => vec![id],
+            None => {
+                missing.push(app.clone());
+                let tail = path_tail(app);
+                previous
+                    .iter()
+                    .filter(|id| tail.is_some() && id_tail(id) == tail)
+                    .cloned()
+                    .collect()
+            }
+        };
+        for id in found {
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+    }
+    (ids, missing)
+}
+
+/// Replace the filters with ones for `apps` (already validated). Needs
+/// administrator rights. Returns the programs whose file is missing: each
+/// keeps the filter it had (see the module notes); one that had none gets
+/// none, since Windows cannot name a file that is not there. An empty list
+/// removes every filter.
+pub fn apply(apps: &[String]) -> Result<Vec<String>> {
+    let engine = Engine::open()?;
+    let previous = if apps.is_empty() {
+        Vec::new()
+    } else {
+        installed_ids(&engine)
+    };
+    let (ids, missing) = identities(apps, &previous, app_id);
+    install(&engine, &ids)?;
     log::info!(
         "Kill switch filters {} ({} programs, {} missing)",
         if ids.is_empty() {
@@ -525,20 +646,29 @@ pub fn installed() -> Option<bool> {
 // Service side ------------------------------------------------------------------
 
 #[derive(serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Request {
-    apps: Vec<String>,
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+enum Request {
+    /// Replace the filters with ones for these programs.
+    Apply { apps: Vec<String> },
+    /// Only tell whether Windows holds the filters.
+    Status,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, PartialEq)]
 #[serde(tag = "result", rename_all = "camelCase", deny_unknown_fields)]
 enum Reply {
-    Applied { missing: Vec<String> },
+    Applied {
+        missing: Vec<String>,
+        active: Option<bool>,
+    },
+    Status {
+        active: Option<bool>,
+    },
     Invalid,
     Failed,
 }
 
-/// One kill switch change on an authenticated service pipe. `client` is the
+/// One kill switch request on an authenticated service pipe. `client` is the
 /// Lumen executable that asked; it is never blocked.
 pub(super) async fn serve<P: AsyncRead + AsyncWrite + Unpin>(
     pipe: &mut P,
@@ -550,12 +680,23 @@ pub(super) async fn serve<P: AsyncRead + AsyncWrite + Unpin>(
     let request: Request = serde_json::from_slice(&bytes).map_err(|_| failed())?;
     let mut protected = vec![client.to_path_buf()];
     protected.extend(std::env::current_exe().ok());
-    let reply = match validate(&request.apps, windows_directory().as_deref(), &protected) {
-        Err(_) => Reply::Invalid,
-        Ok(apps) => match tokio::task::spawn_blocking(move || apply(&apps)).await {
-            Ok(Ok(missing)) => Reply::Applied { missing },
-            _ => Reply::Failed,
+    let reply = match request {
+        Request::Status => Reply::Status {
+            active: tokio::task::spawn_blocking(installed).await.ok().flatten(),
         },
+        Request::Apply { apps } => {
+            match validate(&apps, windows_directory().as_deref(), &protected) {
+                Err(_) => Reply::Invalid,
+                Ok(apps) => match tokio::task::spawn_blocking(move || {
+                    apply(&apps).map(|missing| (missing, installed()))
+                })
+                .await
+                {
+                    Ok(Ok((missing, active))) => Reply::Applied { missing, active },
+                    _ => Reply::Failed,
+                },
+            }
+        }
     };
     let bytes = serde_json::to_vec(&reply).map_err(|_| failed())?;
     super::helper::write_frame(pipe, &bytes).await
@@ -563,11 +704,18 @@ pub(super) async fn serve<P: AsyncRead + AsyncWrite + Unpin>(
 
 // Lumen side --------------------------------------------------------------------
 
-/// Ask the Lumen Tunnel service to install filters for `apps` (an empty list
-/// removes them). With `install`, a missing or outdated service is installed
-/// first, which asks for administrator permission once. Returns the programs
-/// whose file was not found.
-pub async fn request(apps: Vec<String>, install: bool) -> Result<Vec<String>> {
+/// What the service did with a list.
+pub struct Applied {
+    /// The programs whose file was not found.
+    pub missing: Vec<String>,
+    /// Whether Windows now holds filters; `None` when the service could not tell.
+    pub active: Option<bool>,
+}
+
+/// Send one request to the Lumen Tunnel service. With `install`, a missing or
+/// outdated service is installed first, which asks for administrator
+/// permission once.
+async fn exchange(request: &Request, install: bool) -> Result<Reply> {
     use super::service::{Opened, KIND_KILL_SWITCH};
     let mut opened = super::service::open(KIND_KILL_SWITCH).await;
     if install && matches!(opened, Opened::Install) {
@@ -583,7 +731,7 @@ pub async fn request(apps: Vec<String>, install: bool) -> Result<Vec<String>> {
     let Opened::Ready(mut pipe) = opened else {
         return Err(unavailable());
     };
-    let bytes = serde_json::to_vec(&Request { apps }).map_err(|_| failed())?;
+    let bytes = serde_json::to_vec(request).map_err(|_| failed())?;
     super::helper::write_frame(&mut pipe, &bytes).await?;
     let bytes = tokio::time::timeout(
         Duration::from_secs(30),
@@ -591,10 +739,67 @@ pub async fn request(apps: Vec<String>, install: bool) -> Result<Vec<String>> {
     )
     .await
     .map_err(|_| failed())??;
-    match serde_json::from_slice(&bytes).map_err(|_| failed())? {
-        Reply::Applied { missing } => Ok(missing),
+    serde_json::from_slice(&bytes).map_err(|_| failed())
+}
+
+/// Ask the Lumen Tunnel service to install filters for `apps` (an empty list
+/// removes them); see `exchange` for `install`.
+pub async fn request(apps: Vec<String>, install: bool) -> Result<Applied> {
+    match exchange(&Request::Apply { apps }, install).await? {
+        Reply::Applied { missing, active } => Ok(Applied { missing, active }),
         Reply::Invalid => Err(invalid("This program cannot be blocked")),
-        Reply::Failed => Err(failed()),
+        Reply::Status { .. } | Reply::Failed => Err(failed()),
+    }
+}
+
+/// Whether Windows holds the filters, as the service sees them: Lumen itself
+/// may not read them. `None` when the service cannot answer without being
+/// installed or updated, which needs a permission prompt.
+pub async fn status() -> Option<bool> {
+    match exchange(&Request::Status, false).await {
+        Ok(Reply::Status { active }) => active,
+        _ => None,
+    }
+}
+
+/// `--lumen-clear-kill-switch`, run by the uninstaller without elevation
+/// before `--lumen-uninstall-service`. The service of this build removes the
+/// filters with no prompt, so they go even when the user declines the
+/// uninstaller's administrator prompt that follows. 0 when they are gone.
+pub fn clear_through_service() -> i32 {
+    let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    else {
+        return 1;
+    };
+    match runtime.block_on(request(Vec::new(), false)) {
+        Ok(Applied {
+            active: Some(true), ..
+        })
+        | Err(_) => 1,
+        Ok(_) => 0,
+    }
+}
+
+/// For tests that install real filters: puts back the ones the machine had.
+#[cfg(test)]
+pub(crate) struct Restore(Vec<AppId>);
+
+#[cfg(test)]
+impl Restore {
+    pub(crate) fn take() -> Self {
+        Self(installed_ids(&Engine::open().expect("an elevated shell")))
+    }
+}
+
+#[cfg(test)]
+impl Drop for Restore {
+    fn drop(&mut self) {
+        let restored = Engine::open().and_then(|engine| install(&engine, &self.0));
+        if restored.is_err() {
+            eprintln!("The kill switch filters this machine had were not restored");
+        }
     }
 }
 
@@ -663,6 +868,61 @@ mod tests {
             .collect();
         assert!(validate(&many, None, &[]).is_err());
         assert!(validate(&many[..MAX_APPS], None, &[]).is_ok());
+    }
+
+    /// An identity as Windows builds it, for tests that cannot ask Windows.
+    fn id(path: &str) -> AppId {
+        path.encode_utf16()
+            .chain(Some(0))
+            .flat_map(u16::to_le_bytes)
+            .collect()
+    }
+
+    #[test]
+    fn tails_ignore_the_volume() {
+        assert_eq!(
+            path_tail(r"D:\Games\Game.exe").as_deref(),
+            Some(r"\games\game.exe")
+        );
+        assert_eq!(
+            path_tail(r"\\?\d:/Games/Game.exe").as_deref(),
+            Some(r"\games\game.exe")
+        );
+        assert_eq!(path_tail(r"\\server\share\game.exe"), None);
+        assert_eq!(
+            id_tail(&id(r"\device\harddiskvolume7\games\game.exe")).as_deref(),
+            Some(r"\games\game.exe")
+        );
+        assert_eq!(id_tail(&id(r"\games\game.exe")), None);
+        assert_eq!(id_tail(&[0x41]), None);
+    }
+
+    /// A listed program whose file is gone keeps the identity the filters hold
+    /// for its path; a program no longer listed loses its own.
+    #[test]
+    fn a_missing_program_keeps_its_identity() {
+        let previous = [
+            id(r"\device\harddiskvolume7\games\game.exe"),
+            id(r"\device\harddiskvolume4\apps\old.exe"),
+        ];
+        let resolve = |path: &str| {
+            (path == r"C:\Apps\app.exe").then(|| id(r"\device\harddiskvolume4\apps\app.exe"))
+        };
+        let (ids, missing) = identities(
+            &apps(&[r"C:\Apps\app.exe", r"D:\Games\game.exe", r"E:\New\new.exe"]),
+            &previous,
+            resolve,
+        );
+        assert_eq!(
+            ids,
+            vec![
+                id(r"\device\harddiskvolume4\apps\app.exe"),
+                id(r"\device\harddiskvolume7\games\game.exe"),
+            ]
+        );
+        assert_eq!(missing, apps(&[r"D:\Games\game.exe", r"E:\New\new.exe"]));
+        let (ids, _) = identities(&apps(&[]), &previous, resolve);
+        assert!(ids.is_empty());
     }
 
     fn value(key: GUID) -> u128 {
@@ -760,7 +1020,9 @@ mod tests {
         for reply in [
             Reply::Applied {
                 missing: apps(&[r"C:\Gone\app.exe"]),
+                active: Some(true),
             },
+            Reply::Status { active: None },
             Reply::Invalid,
             Reply::Failed,
         ] {
@@ -777,7 +1039,7 @@ mod tests {
         let client = Path::new(r"C:\Lumen\Lumen.exe");
         for list in [&["app.exe"][..], &[r"C:\Lumen\Lumen.exe"][..]] {
             let (mut lumen, mut service) = tokio::io::duplex(64 * 1024);
-            let request = serde_json::to_vec(&Request { apps: apps(list) }).unwrap();
+            let request = serde_json::to_vec(&Request::Apply { apps: apps(list) }).unwrap();
             write_frame(&mut lumen, &request).await.unwrap();
             serve(&mut service, client).await.unwrap();
             let reply = read_frame(&mut lumen).await.unwrap();
@@ -789,6 +1051,23 @@ mod tests {
         }
     }
 
+    /// A status request changes nothing and is answered with the state only.
+    #[tokio::test]
+    async fn service_answers_a_status_request() {
+        use super::super::helper::{read_frame, write_frame};
+        let (mut lumen, mut service) = tokio::io::duplex(64 * 1024);
+        let request = serde_json::to_vec(&Request::Status).unwrap();
+        write_frame(&mut lumen, &request).await.unwrap();
+        serve(&mut service, Path::new(r"C:\Lumen\Lumen.exe"))
+            .await
+            .unwrap();
+        let reply = read_frame(&mut lumen).await.unwrap();
+        assert!(matches!(
+            serde_json::from_slice::<Reply>(&reply).unwrap(),
+            Reply::Status { .. }
+        ));
+    }
+
     /// Installs real filters for a copy of curl and removes them. Needs an
     /// elevated shell and internet access:
     /// `cargo test kill_switch_blocks_a_listed_program -- --ignored`
@@ -797,9 +1076,13 @@ mod tests {
     /// physical adapter's IPv4 address: the copy must keep the internet through
     /// LumenTun and lose it when it binds to that address. Without the variable
     /// the copy must lose the internet outright.
+    ///
+    /// The kill switch filters the machine had are put back at the end; the
+    /// programs on that list are not blocked while the test runs.
     #[test]
     #[ignore]
     fn kill_switch_blocks_a_listed_program() {
+        let _restore = Restore::take();
         let physical = std::env::var("LUMEN_PHYSICAL_IP").ok();
         let folder = tempfile::tempdir().unwrap();
         let curl = folder.path().join("curl-kill-switch-test.exe");
@@ -833,17 +1116,26 @@ mod tests {
             }
         });
         let path = curl.to_string_lossy().into_owned();
-        let missing = apply(&[path, r"C:\Missing\gone.exe".into()]).unwrap();
+        let missing = apply(&[path.clone(), r"C:\Missing\gone.exe".into()]).unwrap();
         let default_route = run(internet, None);
         let bypass = physical
             .as_deref()
             .map(|address| run(internet, Some(address)));
         let loopback = run(&format!("http://127.0.0.1:{port}/"), None);
         let present = installed();
+        // The file is gone while the list is applied again (Lumen starting while
+        // a disk is unplugged): the copy is still blocked once it is back.
+        let hidden = folder.path().join("curl-kill-switch-test.hidden");
+        std::fs::rename(&curl, &hidden).unwrap();
+        let gone = apply(std::slice::from_ref(&path));
+        std::fs::rename(&hidden, &curl).unwrap();
+        let returned = run(internet, physical.as_deref());
         clear().unwrap();
         let restored = run(internet, physical.as_deref());
         assert_eq!(missing, apps(&[r"C:\Missing\gone.exe"]));
         assert_eq!(present, Some(true));
+        assert_eq!(gone.unwrap(), vec![path]);
+        assert!(!returned, "the program came back unblocked");
         assert_eq!(installed(), Some(false));
         assert!(loopback, "the listed program lost loopback");
         match bypass {
