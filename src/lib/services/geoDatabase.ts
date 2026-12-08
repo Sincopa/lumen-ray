@@ -15,12 +15,12 @@ export interface GeoDatabaseInfo {
 export async function getGeoDatabaseInfo(): Promise<GeoDatabaseInfo> {
 	if (!runtime.isTauri) {
 		return {
-			version: '202410152325',
-			source: 'NetworkKeeper/v2ray-rules-ru',
+			version: '202612080432',
+			source: 'runetfreedom/russia-v2ray-rules-dat',
 			updatedAt: Date.now(),
 			status: 'ready',
-			geoipSize: 536598,
-			geositeSize: 17015282,
+			geoipSize: 18203327,
+			geositeSize: 10530125,
 			valid: true,
 			error: null,
 		};
@@ -31,12 +31,12 @@ export async function getGeoDatabaseInfo(): Promise<GeoDatabaseInfo> {
 export async function updateGeoDatabases(): Promise<GeoDatabaseInfo> {
 	if (!runtime.isTauri) {
 		return {
-			version: '202410152325',
-			source: 'NetworkKeeper/v2ray-rules-ru',
+			version: '202612080432',
+			source: 'runetfreedom/russia-v2ray-rules-dat',
 			updatedAt: Date.now(),
 			status: 'ready',
-			geoipSize: 536598,
-			geositeSize: 17015282,
+			geoipSize: 18203327,
+			geositeSize: 10530125,
 			valid: true,
 			error: null,
 		};

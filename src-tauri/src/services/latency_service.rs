@@ -184,8 +184,9 @@ pub(crate) async fn isolated_core(
     let permit = PROBES.acquire().await.ok()?;
     let mut repo = state.repository.read().await.clone();
     // A probe only needs its SOCKS inbound and the node's outbound. With routing
-    // rules each probe loaded the ~620k-domain antifilter list (seconds of CPU and
-    // ~120 MB per process), and 25 of them at startup starved the tunnel.
+    // rules each probe loaded every geosite list the rules name (the old antifilter
+    // list alone cost seconds of CPU and ~120 MB per process), and 25 of them at
+    // startup starved the tunnel.
     repo.rules.clear();
     repo.routing_mode = "global".into();
     repo.discord_voice_routes.clear();

@@ -54,6 +54,12 @@ impl AppState {
                 log::warn!("Could not save the updated routing preset: {}", error.code);
             }
         }
+        if crate::services::catalog_service::migrate_geo_tags(&mut repository) {
+            log::info!("Moved routing rules to the categories of the runetfreedom geo database");
+            if let Err(error) = store.save(&repository) {
+                log::warn!("Could not save the migrated routing rules: {}", error.code);
+            }
+        }
         // Automatic reconnection is now on by default. Existing data had it off
         // only because that was the old default, which left a dropped tunnel
         // disconnected for good. Apply once; a later opt-out is kept.

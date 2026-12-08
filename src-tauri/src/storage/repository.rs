@@ -32,7 +32,7 @@ pub struct Subscription {
 fn is_zero(count: &u32) -> bool {
     *count == 0
 }
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum RuleMatcher {
     #[default]
@@ -90,7 +90,27 @@ pub fn normalize_geo_tag(tag: &str, expected_kind: &str) -> Result<String> {
             "Category name must contain only letters, numbers, hyphens, underscores, exclamation marks, or @",
         ));
     }
-    Ok(normalized.to_string())
+    Ok(current_geo_tag(normalized, expected_kind)
+        .unwrap_or(normalized)
+        .to_string())
+}
+
+/// The category that now holds the sites of a tag the database no longer has:
+/// the lists of the previous source (NetworkKeeper/v2ray-rules-ru) and the
+/// upstream ones `geo_compact::OVERSIZED` strips. Xray refuses a whole config
+/// that names a missing category, so saved, imported and preset rules all pass
+/// through here.
+pub fn current_geo_tag(tag: &str, kind: &str) -> Option<&'static str> {
+    let tag = tag.to_ascii_lowercase();
+    match (kind, tag.as_str()) {
+        (
+            "geosite",
+            "antifilter" | "antifilter-community" | "ru-blocked-all" | "antifilter-download",
+        ) => Some("ru-blocked"),
+        ("geoip", "antifilter") => Some("ru-blocked"),
+        ("geoip", "antifilter-community") => Some("ru-blocked-community"),
+        _ => None,
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

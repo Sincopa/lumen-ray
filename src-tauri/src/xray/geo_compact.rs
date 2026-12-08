@@ -1,10 +1,9 @@
 //! A smaller geosite.dat for Xray that matches exactly the same domains.
 //!
 //! Xray keeps every domain of a geosite rule in memory for the life of the
-//! process, about 190 bytes each. The antifilter category lists ~620k domains,
-//! and one in six is a subdomain of another entry in the same category
-//! ("a.b.example" next to "b.example"), which the parent already matches.
-//! Dropping those saves ~27 MB of Xray working set and ~60 MB of startup peak.
+//! process, about 190 bytes each. A large blocking list repeats subdomains of
+//! its own entries ("a.b.example" next to "b.example"), which the parent
+//! already matches; dropping those saves Xray working set and startup peak.
 //!
 //! An entry is dropped only when it has no attributes (`@cn` filters must see
 //! the same entries) and a plain domain entry without attributes in the same
@@ -202,6 +201,44 @@ fn compact_site(site: &[u8]) -> Option<Vec<u8>> {
     (dropped > 0).then_some(out)
 }
 
+/// Upstream categories Lumen never stores. Each lists ~1.7M domains: one rule
+/// would keep ~300 MB live in every Xray process, and together they are ~85% of
+/// the downloaded file, which the tunnel helper receives on every connection.
+/// `ru-blocked` is the curated list of the same blocks.
+pub const OVERSIZED: &[&str] = &["RU-BLOCKED-ALL", "ANTIFILTER-DOWNLOAD"];
+
+fn category_code(entry: &[u8]) -> Option<&[u8]> {
+    let mut at = 0;
+    while at < entry.len() {
+        let field = next_field(entry, &mut at)?;
+        if field.number == 1 {
+            return Some(field.payload);
+        }
+    }
+    None
+}
+
+/// The geosite.dat without the `OVERSIZED` categories; other entries keep
+/// their bytes. None when the file is not in the expected format.
+pub fn strip_oversized(geosite: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(geosite.len());
+    let mut at = 0;
+    while at < geosite.len() {
+        let entry = next_field(geosite, &mut at)?;
+        if entry.number != 1 {
+            return None;
+        }
+        let code = category_code(entry.payload)?;
+        if !OVERSIZED
+            .iter()
+            .any(|name| name.as_bytes().eq_ignore_ascii_case(code))
+        {
+            out.extend_from_slice(entry.raw);
+        }
+    }
+    Some(out)
+}
+
 /// A compacted copy of a geosite.dat, or None when it would not be smaller or
 /// the file is not in the expected format.
 pub fn compact(geosite: &[u8]) -> Option<Vec<u8>> {
@@ -349,30 +386,44 @@ mod tests {
     }
 
     #[test]
-    fn bundled_antifilter_shrinks_by_its_redundant_subdomains() {
+    fn oversized_categories_are_stripped_and_others_keep_their_bytes() {
+        let keep = site(
+            "RU-BLOCKED",
+            &[domain(TYPE_DOMAIN, "blocked.example", false)],
+        );
+        let mut list = site("ru-blocked-all", &filler());
+        list.extend_from_slice(&keep);
+        list.extend_from_slice(&site("ANTIFILTER-DOWNLOAD", &filler()));
+        assert_eq!(strip_oversized(&list).unwrap(), keep);
+        assert_eq!(strip_oversized(&keep).unwrap(), keep);
+        assert!(strip_oversized(b"\xff\xff\xff").is_none());
+    }
+
+    #[test]
+    fn the_bundled_database_has_the_preset_lists_and_none_of_the_oversized_ones() {
         let path =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("runtime/xray/geosite.dat");
         let Ok(original) = std::fs::read(path) else {
             return;
         };
-        let compacted = compact(&original).unwrap();
-        assert!(compacted.len() < original.len());
-        let count = |list: &[u8], code: &str| {
-            fields(list)
-                .unwrap()
-                .into_iter()
-                .find_map(|entry| {
-                    let inner = fields(entry.payload)?;
-                    (inner.first()?.payload == code.as_bytes())
-                        .then(|| inner.iter().filter(|field| field.number == 2).count())
-                })
-                .unwrap()
-        };
-        assert!(count(&compacted, "ANTIFILTER") < count(&original, "ANTIFILTER") * 9 / 10);
-        // Every category is still there.
-        assert_eq!(
-            fields(&compacted).unwrap().len(),
-            fields(&original).unwrap().len()
-        );
+        let codes: Vec<String> = fields(&original)
+            .unwrap()
+            .into_iter()
+            .map(|entry| String::from_utf8(category_code(entry.payload).unwrap().to_vec()).unwrap())
+            .collect();
+        for code in [
+            "RU-BLOCKED",
+            "RU-AVAILABLE-ONLY-INSIDE",
+            "CATEGORY-RU",
+            "YOUTUBE",
+        ] {
+            assert!(codes.iter().any(|c| c == code), "{code} is missing");
+        }
+        assert_eq!(strip_oversized(&original).unwrap(), original);
+        // Compaction never removes a category.
+        if let Some(compacted) = compact(&original) {
+            assert!(compacted.len() < original.len());
+            assert_eq!(fields(&compacted).unwrap().len(), codes.len());
+        }
     }
 }

@@ -100,8 +100,8 @@ fn supported(repo: &Repository) -> Result<()> {
     }
     Ok(())
 }
-/// Go runtime tuning for every xray child. A large geosite category (antifilter has
-/// ~620k domains) keeps ~120 MB live; a GOMEMLIMIT below that made the GC run
+/// Go runtime tuning for every xray child. A large geosite category (the old
+/// antifilter list had ~620k domains) kept ~120 MB live; a GOMEMLIMIT below that made the GC run
 /// non-stop (28 s of CPU to start, constant CPU under traffic) without saving memory.
 /// GOGC=50 keeps traffic garbage close to the live set; the limit is only a backstop.
 pub const GO_RUNTIME_ENV: [(&str, &str); 3] = [

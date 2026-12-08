@@ -6,11 +6,16 @@ use std::{
     time::Duration,
 };
 
-pub const GEO_REPOSITORY: &str = "https://api.github.com/repos/NetworkKeeper/v2ray-rules-ru";
-pub const GEO_SOURCE_NAME: &str = "NetworkKeeper/v2ray-rules-ru";
-pub const BUNDLED_GEO_VERSION: &str = "202410152325";
+/// Rebuilt daily from antifilter, re:filter and the community lists. The
+/// previous source, NetworkKeeper/v2ray-rules-ru, stopped at 202410152325.
+pub const GEO_REPOSITORY: &str = "https://api.github.com/repos/runetfreedom/russia-v2ray-rules-dat";
+pub const GEO_SOURCE_NAME: &str = "runetfreedom/russia-v2ray-rules-dat";
+pub const BUNDLED_GEO_VERSION: &str = "202612080432";
 pub const MAX_GEOIP_SIZE: usize = 32 * 1024 * 1024;
+/// A stored geosite.dat, after `geo_compact::strip_oversized`.
 pub const MAX_GEOSITE_SIZE: usize = 64 * 1024 * 1024;
+/// The upstream geosite.dat as published (~92 MB in December 2026).
+const MAX_GEOSITE_DOWNLOAD: usize = 192 * 1024 * 1024;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -310,16 +315,23 @@ pub fn ensure_initialized(
 ) -> Result<()> {
     let runtime = runtime.into();
     let _lock = lock(data)?;
-    if info(data).valid {
+    // A database from another source lacks the categories the presets name,
+    // and Xray refuses a config with an unknown category: replace it with the
+    // bundled one, which the next update refreshes.
+    let current_source = metadata(data).is_ok_and(|m| m.source == GEO_SOURCE_NAME);
+    if current_source && info(data).valid {
         ensure_compact(data);
         return Ok(());
     }
     let core = runtime.xray_binary();
     let staging = tempfile::tempdir_in(geo_dir(data)).map_err(|_| error())?;
-    let legacy = metadata(data).ok().and_then(|m| {
-        let pair = verify_pair(&active_dir(data).ok()?, &m).ok()?;
-        Some((m, pair))
-    });
+    let legacy = metadata(data)
+        .ok()
+        .filter(|_| current_source)
+        .and_then(|m| {
+            let pair = verify_pair(&active_dir(data).ok()?, &m).ok()?;
+            Some((m, pair))
+        });
     let (meta, (ip, site)) = if let Some(legacy) = legacy {
         legacy
     } else {
@@ -381,7 +393,7 @@ pub async fn update(data: &Path, core_path: &Path) -> Result<GeoDatabaseInfo> {
         .find(|a| a.name == "geosite.dat")
         .ok_or_else(error)?;
 
-    if geoip_asset.size > MAX_GEOIP_SIZE || geosite_asset.size > MAX_GEOSITE_SIZE {
+    if geoip_asset.size > MAX_GEOIP_SIZE || geosite_asset.size > MAX_GEOSITE_DOWNLOAD {
         return Err(BackendError::new(
             "GEO_UPDATE_FAILED",
             "Downloaded database size exceeds security limit",
@@ -392,21 +404,25 @@ pub async fn update(data: &Path, core_path: &Path) -> Result<GeoDatabaseInfo> {
     std::fs::create_dir_all(&dir).map_err(|_| error())?;
     let staging = tempfile::tempdir_in(&dir).map_err(|_| error())?;
 
-    // Download geoip.dat
     let geoip_bytes = download_file(&geoip_asset.browser_download_url, MAX_GEOIP_SIZE).await?;
     let geoip_hash = format!("{:x}", Sha256::digest(&geoip_bytes));
-    let staging_geoip = staging.path().join("geoip.dat");
-    std::fs::write(&staging_geoip, &geoip_bytes).map_err(|_| error())?;
-
-    // Download geosite.dat
-    let geosite_bytes =
-        download_file(&geosite_asset.browser_download_url, MAX_GEOSITE_SIZE).await?;
-    let geosite_hash = format!("{:x}", Sha256::digest(&geosite_bytes));
-    let staging_geosite = staging.path().join("geosite.dat");
-    std::fs::write(&staging_geosite, &geosite_bytes).map_err(|_| error())?;
-
     verify_download(geoip_asset, &geoip_hash)?;
-    verify_download(geosite_asset, &geosite_hash)?;
+    std::fs::write(staging.path().join("geoip.dat"), &geoip_bytes).map_err(|_| error())?;
+    drop(geoip_bytes);
+
+    let downloaded =
+        download_file(&geosite_asset.browser_download_url, MAX_GEOSITE_DOWNLOAD).await?;
+    verify_download(geosite_asset, &format!("{:x}", Sha256::digest(&downloaded)))?;
+    // The stored pair is the verified download without the oversized lists;
+    // its own hash pins it from here on, like the bundled pair's manifest.
+    let geosite_bytes = super::geo_compact::strip_oversized(&downloaded).ok_or_else(error)?;
+    drop(downloaded);
+    if geosite_bytes.len() < 1024 || geosite_bytes.len() > MAX_GEOSITE_SIZE {
+        return Err(error());
+    }
+    let geosite_hash = format!("{:x}", Sha256::digest(&geosite_bytes));
+    std::fs::write(staging.path().join("geosite.dat"), &geosite_bytes).map_err(|_| error())?;
+    drop(geosite_bytes);
     #[cfg(not(target_os = "android"))]
     validate_geo_files_sync(core_path, staging.path())?;
     #[cfg(target_os = "android")]
@@ -435,8 +451,8 @@ pub async fn update(data: &Path, core_path: &Path) -> Result<GeoDatabaseInfo> {
     Ok(info(data))
 }
 
-// Old NetworkKeeper releases predate GitHub asset digests. Only the exact bundled
-// release is accepted without a published digest, using the compiled trust anchor.
+// A release without a published GitHub digest is accepted only when it is the
+// exact bundled file, using the compiled trust anchor.
 fn verify_download(asset: &Asset, actual: &str) -> Result<()> {
     let manifest: serde_json::Value =
         serde_json::from_str(include_str!("../../runtime/xray/manifest.json"))
@@ -492,11 +508,11 @@ fn geo_test_config() -> serde_json::Value {
             "domainStrategy": "IPIfNonMatch",
             "rules": [
                 { "type": "field", "ip": ["geoip:private"], "outboundTag": "direct" },
-                { "type": "field", "domain": ["geosite:youtube", "geosite:antifilter"], "outboundTag": "direct" },
-                { "type": "field", "domain": ["geosite:antifilter-community"], "outboundTag": "direct" },
-                { "type": "field", "ip": ["geoip:antifilter"], "outboundTag": "direct" },
-                { "type": "field", "ip": ["geoip:antifilter-community"], "outboundTag": "direct" },
-                { "type": "field", "domain": ["geosite:category-ru"], "outboundTag": "direct" },
+                { "type": "field", "domain": ["geosite:youtube", "geosite:ru-blocked"], "outboundTag": "direct" },
+                { "type": "field", "domain": ["geosite:discord", "geosite:telegram"], "outboundTag": "direct" },
+                { "type": "field", "ip": ["geoip:ru-blocked"], "outboundTag": "direct" },
+                { "type": "field", "ip": ["geoip:ru-blocked-community", "geoip:telegram"], "outboundTag": "direct" },
+                { "type": "field", "domain": ["geosite:category-ru", "geosite:ru-available-only-inside"], "outboundTag": "direct" },
                 { "type": "field", "ip": ["geoip:ru"], "outboundTag": "direct" }
             ]
         }

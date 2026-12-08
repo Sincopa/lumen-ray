@@ -145,7 +145,7 @@ mod tests {
         rules_mode.settings.dns_policy.fallback = vec!["8.8.8.8".into()];
         rules_mode.rules.push(Rule {
             id: "site".into(),
-            name: "antifilter".into(),
+            name: "ru-blocked".into(),
             matcher: RuleMatcher::Geosite,
             server_id: "subscription".into(),
             enabled: true,

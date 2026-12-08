@@ -43,24 +43,19 @@ try {
     $zip.Dispose()
 }
 
-# Download and verify Russian GeoIP and GeoSite database files (NetworkKeeper/v2ray-rules-ru)
-$geoVersion = '202410152325'
+# Russian GeoIP and GeoSite databases are committed in src-tauri/runtime/xray:
+# geoip.dat as released by runetfreedom/russia-v2ray-rules-dat 202612080432
+# (sha256 c85eff99...) and geosite.dat from the same release (sha256 f3990c61...)
+# without its oversized categories, written by src-tauri/build/strip-geosite.py.
 $geoFiles = @{
-    'geoip.dat'   = @{ url = "https://github.com/NetworkKeeper/v2ray-rules-ru/releases/download/$geoVersion/geoip.dat";   sha256 = '9315c8677c101db1097cc16a53c47cd315e576a6b50734b6a9eed72862e32402' }
-    'geosite.dat' = @{ url = "https://github.com/NetworkKeeper/v2ray-rules-ru/releases/download/$geoVersion/geosite.dat"; sha256 = 'f404e3ef2f68a167cab0a4383bc239e9cdb831672982819d1549701263095b8f' }
+    'geoip.dat'   = 'c85eff994bec05525cbced5268fa35c5fc56d10e5a6afb72b5304742c4fa080e'
+    'geosite.dat' = 'a51c4a22306e768985e8f62e5739ad900e97027aeda96bf846dad530ce3ad32b'
 }
-
 foreach ($geoName in $geoFiles.Keys) {
     $geoPath = Join-Path $xrayDir $geoName
-    $geoExpectedSha = $geoFiles[$geoName].sha256
-    $geoCached = Join-Path $cache $geoName
-    if (!(Test-Path -LiteralPath $geoCached) -or ((Get-FileHash -LiteralPath $geoCached -Algorithm SHA256).Hash.ToLowerInvariant() -ne $geoExpectedSha)) {
-        Invoke-WebRequest $geoFiles[$geoName].url -OutFile $geoCached -UseBasicParsing
-    }
-    if ((Get-FileHash -LiteralPath $geoCached -Algorithm SHA256).Hash.ToLowerInvariant() -ne $geoExpectedSha) {
+    if (!(Test-Path -LiteralPath $geoPath) -or ((Get-FileHash -LiteralPath $geoPath -Algorithm SHA256).Hash.ToLowerInvariant() -ne $geoFiles[$geoName])) {
         throw "Integrity verification failed for $geoName"
     }
-    Copy-Item -LiteralPath $geoCached -Destination $geoPath -Force
 }
 
 $binary = Join-Path $xrayDir 'xray.exe'

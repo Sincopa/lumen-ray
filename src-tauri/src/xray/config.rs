@@ -694,7 +694,7 @@ pub fn build(
     };
     if repo.routing_mode == "rules" {
         // IPIfNonMatch resolves a domain only when no rule matched it. A network
-        // catch-all always matched, so GeoIP, antifilter and Telegram ranges and
+        // catch-all always matched, so GeoIP, ru-blocked and Telegram ranges and
         // manual addresses never saw a domain. An address catch-all leaves room for
         // that second pass. A name the direct resolver cannot answer falls through
         // to the first outbound (the VPN), which resolves it on the server.

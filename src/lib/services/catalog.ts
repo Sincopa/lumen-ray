@@ -44,23 +44,26 @@ export function mergePreset(rules: readonly Rule[], presetId: string): Rule[] {
 		name: string;
 		serverId: string;
 	}>;
+	// Mirrors catalog_service::generate_preset_rules.
+	const russian: typeof rulesToCreate = [
+		{ matcher: 'geoip', name: 'private', serverId: 'direct' },
+		{ matcher: 'geosite', name: 'category-ru', serverId: 'direct' },
+		{
+			matcher: 'geosite',
+			name: 'ru-available-only-inside',
+			serverId: 'direct',
+		},
+		{ matcher: 'geoip', name: 'ru', serverId: 'direct' },
+	];
+	const blocked: typeof rulesToCreate = [
+		{ matcher: 'geosite', name: 'ru-blocked', serverId: targetServer },
+		{ matcher: 'geoip', name: 'ru-blocked', serverId: targetServer },
+		{ matcher: 'geoip', name: 'ru-blocked-community', serverId: targetServer },
+	];
 	if (presetId === 'russia-optimized') {
 		rulesToCreate = [
-			{ matcher: 'geoip', name: 'private', serverId: 'direct' },
-			{ matcher: 'geosite', name: 'category-ru', serverId: 'direct' },
-			{ matcher: 'geoip', name: 'ru', serverId: 'direct' },
-			{ matcher: 'geosite', name: 'antifilter', serverId: targetServer },
-			{
-				matcher: 'geosite',
-				name: 'antifilter-community',
-				serverId: targetServer,
-			},
-			{ matcher: 'geoip', name: 'antifilter', serverId: targetServer },
-			{
-				matcher: 'geoip',
-				name: 'antifilter-community',
-				serverId: targetServer,
-			},
+			...russian,
+			...blocked,
 			{
 				matcher: 'application',
 				name: 'Discord.exe',
@@ -68,31 +71,14 @@ export function mergePreset(rules: readonly Rule[], presetId: string): Rule[] {
 			},
 		];
 	} else if (presetId === 'bypass-blocking') {
-		rulesToCreate = [
-			{ matcher: 'geosite', name: 'antifilter', serverId: targetServer },
-			{
-				matcher: 'geosite',
-				name: 'antifilter-community',
-				serverId: targetServer,
-			},
-			{ matcher: 'geoip', name: 'antifilter', serverId: targetServer },
-			{
-				matcher: 'geoip',
-				name: 'antifilter-community',
-				serverId: targetServer,
-			},
-		];
+		rulesToCreate = blocked;
 	} else if (presetId === 'russia-direct') {
-		rulesToCreate = [
-			{ matcher: 'geosite', name: 'category-ru', serverId: 'direct' },
-			{ matcher: 'geoip', name: 'ru', serverId: 'direct' },
-			{ matcher: 'geoip', name: 'private', serverId: 'direct' },
-		];
+		rulesToCreate = russian;
 	} else {
 		throw new ServiceError('invalidRule');
 	}
 	if (presetId === 'russia-optimized' || presetId === 'bypass-blocking') {
-		// Telegram is throttled by DPI but absent from the antifilter lists.
+		// Whole services, not only their blocked hosts.
 		rulesToCreate.push(
 			{ matcher: 'geosite', name: 'youtube', serverId: targetServer },
 			{ matcher: 'geosite', name: 'discord', serverId: targetServer },

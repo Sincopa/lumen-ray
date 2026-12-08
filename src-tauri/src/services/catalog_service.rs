@@ -663,187 +663,67 @@ pub async fn apply_import(state: &AppState, prepared: PreparedImport) -> Result<
 
 pub fn generate_preset_rules(preset_id: &str, target_proxy: &str) -> Result<Vec<Rule>> {
     use crate::storage::repository::{Rule, RuleMatcher};
-    let mut rules = match preset_id {
+    use RuleMatcher::{Application, Geoip, Geosite};
+    let rule = |matcher: RuleMatcher, name: &str, server: &str| {
+        let kind = match matcher {
+            Geosite => "geosite",
+            Geoip => "geoip",
+            _ => "application",
+        };
+        Rule {
+            id: format!("{preset_id}-{kind}-{name}"),
+            name: name.into(),
+            matcher,
+            server_id: server.into(),
+            enabled: true,
+            preset_id: Some(preset_id.into()),
+            is_domain: false,
+        }
+    };
+    // Russian services that refuse foreign exits (Госуслуги, ФНС, РЖД, Почта).
+    let russian = [
+        rule(Geoip, "private", "direct"),
+        rule(Geosite, "category-ru", "direct"),
+        rule(Geosite, "ru-available-only-inside", "direct"),
+        rule(Geoip, "ru", "direct"),
+    ];
+    // runetfreedom's curated domains (re:filter and the community list) and the
+    // blocked address ranges; the community ranges are mostly not in ru-blocked.
+    let blocked = [
+        rule(Geosite, "ru-blocked", target_proxy),
+        rule(Geoip, "ru-blocked", target_proxy),
+        rule(Geoip, "ru-blocked-community", target_proxy),
+    ];
+    let mut rules: Vec<Rule> = match preset_id {
         // Russian sites and the rest of the system stay direct. Only the
         // blocking lists, YouTube, Telegram and the Discord process use the VPN.
         // A final MATCH would tunnel the whole system. Servers that drop Discord
         // voice are detected on connect; see `discord_voice`.
-        "russia-optimized" => Ok(vec![
-            Rule {
-                id: format!("{preset_id}-geoip-private"),
-                name: "private".into(),
-                matcher: RuleMatcher::Geoip,
-                server_id: "direct".into(),
-                enabled: true,
-                preset_id: Some(preset_id.into()),
-                is_domain: false,
-            },
-            Rule {
-                id: format!("{preset_id}-geosite-category-ru"),
-                name: "category-ru".into(),
-                matcher: RuleMatcher::Geosite,
-                server_id: "direct".into(),
-                enabled: true,
-                preset_id: Some(preset_id.into()),
-                is_domain: false,
-            },
-            Rule {
-                id: format!("{preset_id}-geoip-ru"),
-                name: "ru".into(),
-                matcher: RuleMatcher::Geoip,
-                server_id: "direct".into(),
-                enabled: true,
-                preset_id: Some(preset_id.into()),
-                is_domain: false,
-            },
-            Rule {
-                id: format!("{preset_id}-geosite-antifilter"),
-                name: "antifilter".into(),
-                matcher: RuleMatcher::Geosite,
-                server_id: target_proxy.into(),
-                enabled: true,
-                preset_id: Some(preset_id.into()),
-                is_domain: false,
-            },
-            Rule {
-                id: format!("{preset_id}-geosite-antifilter-community"),
-                name: "antifilter-community".into(),
-                matcher: RuleMatcher::Geosite,
-                server_id: target_proxy.into(),
-                enabled: true,
-                preset_id: Some(preset_id.into()),
-                is_domain: false,
-            },
-            Rule {
-                id: format!("{preset_id}-geoip-antifilter"),
-                name: "antifilter".into(),
-                matcher: RuleMatcher::Geoip,
-                server_id: target_proxy.into(),
-                enabled: true,
-                preset_id: Some(preset_id.into()),
-                is_domain: false,
-            },
-            Rule {
-                id: format!("{preset_id}-geoip-antifilter-community"),
-                name: "antifilter-community".into(),
-                matcher: RuleMatcher::Geoip,
-                server_id: target_proxy.into(),
-                enabled: true,
-                preset_id: Some(preset_id.into()),
-                is_domain: false,
-            },
+        "russia-optimized" => russian
+            .into_iter()
+            .chain(blocked)
             // The desktop client, including voice, is blocked and must use the
             // VPN. A domain list misses the voice-server addresses.
-            Rule {
-                id: format!("{preset_id}-application-Discord.exe"),
-                name: "Discord.exe".into(),
-                matcher: RuleMatcher::Application,
-                server_id: target_proxy.into(),
-                enabled: true,
-                preset_id: Some(preset_id.into()),
-                is_domain: false,
-            },
-        ]),
-        "bypass-blocking" => Ok(vec![
-            Rule {
-                id: format!("{preset_id}-geosite-antifilter"),
-                name: "antifilter".into(),
-                matcher: RuleMatcher::Geosite,
-                server_id: target_proxy.into(),
-                enabled: true,
-                preset_id: Some(preset_id.into()),
-                is_domain: false,
-            },
-            Rule {
-                id: format!("{preset_id}-geosite-antifilter-community"),
-                name: "antifilter-community".into(),
-                matcher: RuleMatcher::Geosite,
-                server_id: target_proxy.into(),
-                enabled: true,
-                preset_id: Some(preset_id.into()),
-                is_domain: false,
-            },
-            Rule {
-                id: format!("{preset_id}-geoip-antifilter"),
-                name: "antifilter".into(),
-                matcher: RuleMatcher::Geoip,
-                server_id: target_proxy.into(),
-                enabled: true,
-                preset_id: Some(preset_id.into()),
-                is_domain: false,
-            },
-            Rule {
-                id: format!("{preset_id}-geoip-antifilter-community"),
-                name: "antifilter-community".into(),
-                matcher: RuleMatcher::Geoip,
-                server_id: target_proxy.into(),
-                enabled: true,
-                preset_id: Some(preset_id.into()),
-                is_domain: false,
-            },
-        ]),
-        "russia-direct" => Ok(vec![
-            Rule {
-                id: format!("{preset_id}-geosite-category-ru"),
-                name: "category-ru".into(),
-                matcher: RuleMatcher::Geosite,
-                server_id: "direct".into(),
-                enabled: true,
-                preset_id: Some(preset_id.into()),
-                is_domain: false,
-            },
-            Rule {
-                id: format!("{preset_id}-geoip-ru"),
-                name: "ru".into(),
-                matcher: RuleMatcher::Geoip,
-                server_id: "direct".into(),
-                enabled: true,
-                preset_id: Some(preset_id.into()),
-                is_domain: false,
-            },
-            Rule {
-                id: format!("{preset_id}-geoip-private"),
-                name: "private".into(),
-                matcher: RuleMatcher::Geoip,
-                server_id: "direct".into(),
-                enabled: true,
-                preset_id: Some(preset_id.into()),
-                is_domain: false,
-            },
-        ]),
-        _ => Err(BackendError::new("INVALID_PRESET", "Unknown rule preset")),
-    }?;
+            .chain([rule(Application, "Discord.exe", target_proxy)])
+            .collect(),
+        "bypass-blocking" => blocked.into_iter().collect(),
+        "russia-direct" => russian.into_iter().collect(),
+        _ => return Err(BackendError::new("INVALID_PRESET", "Unknown rule preset")),
+    };
     // Android apps can only bypass the VPN; the Discord.exe rule would be a no-op.
     if cfg!(target_os = "android") {
-        rules.retain(|rule| {
-            !matches!(rule.matcher, RuleMatcher::Application) || rule.server_id == "direct"
-        });
+        rules.retain(|rule| !matches!(rule.matcher, Application) || rule.server_id == "direct");
     }
     if matches!(preset_id, "russia-optimized" | "bypass-blocking") {
-        // Telegram is throttled by DPI but absent from the antifilter lists, so
-        // t.me and web.telegram.org time out on the direct path without these.
-        // Discord is blocked too; its gateway and CDN hosts are not all in antifilter.
-        for (name, matcher) in [
-            ("youtube", RuleMatcher::Geosite),
-            ("discord", RuleMatcher::Geosite),
-            ("telegram", RuleMatcher::Geosite),
-            ("telegram", RuleMatcher::Geoip),
-        ] {
-            let kind = if matcher == RuleMatcher::Geosite {
-                "geosite"
-            } else {
-                "geoip"
-            };
-            rules.push(Rule {
-                id: format!("{preset_id}-{kind}-{name}"),
-                name: name.into(),
-                matcher,
-                server_id: target_proxy.into(),
-                enabled: true,
-                preset_id: Some(preset_id.into()),
-                is_domain: false,
-            });
-        }
+        // Whole services, not only their blocked hosts: YouTube's video CDN,
+        // Discord's gateway and media, and Telegram, which is throttled by DPI,
+        // including its bare-address data centres.
+        rules.extend([
+            rule(Geosite, "youtube", target_proxy),
+            rule(Geosite, "discord", target_proxy),
+            rule(Geosite, "telegram", target_proxy),
+            rule(Geoip, "telegram", target_proxy),
+        ]);
     }
     Ok(ordered_rules(&rules).into_iter().cloned().collect())
 }
@@ -952,6 +832,71 @@ pub fn upgrade_russia_optimized(repo: &mut Repository) -> bool {
     repo.rules
         .retain(|rule| rule.preset_id.as_deref() != Some(preset));
     repo.rules.extend(rules);
+    repo.rules = ordered_rules(&repo.rules).into_iter().cloned().collect();
+    true
+}
+
+/// Move saved rules to the categories of the current geo database. A built-in
+/// preset from an older build is regenerated with its server; any other geosite
+/// or GeoIP row is renamed in place, and rows the rename made identical merge.
+pub fn migrate_geo_tags(repo: &mut Repository) -> bool {
+    use crate::storage::repository::{current_geo_tag, RuleMatcher};
+    let kind = |matcher: RuleMatcher| match matcher {
+        RuleMatcher::Geosite => Some("geosite"),
+        RuleMatcher::Geoip => Some("geoip"),
+        _ => None,
+    };
+    let legacy =
+        |rule: &Rule| kind(rule.matcher).is_some_and(|k| current_geo_tag(&rule.name, k).is_some());
+    let mut changed = false;
+    for preset in ["russia-optimized", "bypass-blocking", "russia-direct"] {
+        let rows: Vec<&Rule> = repo
+            .rules
+            .iter()
+            .filter(|rule| rule.preset_id.as_deref() == Some(preset))
+            .collect();
+        let current = rows
+            .iter()
+            .any(|rule| rule.name == "ru-available-only-inside")
+            || rows.iter().any(|rule| rule.name == "ru-blocked");
+        if rows.is_empty() || (current && !rows.iter().any(|rule| legacy(rule))) {
+            continue;
+        }
+        let target = rows
+            .iter()
+            .find(|rule| !matches!(rule.server_id.as_str(), "direct" | "block"))
+            .map(|rule| rule.server_id.clone())
+            .unwrap_or_else(|| "subscription".into());
+        let Ok(fresh) = generate_preset_rules(preset, &target) else {
+            continue;
+        };
+        repo.rules
+            .retain(|rule| rule.preset_id.as_deref() != Some(preset));
+        repo.rules.extend(fresh);
+        changed = true;
+    }
+    for rule in &mut repo.rules {
+        let Some(k) = kind(rule.matcher) else {
+            continue;
+        };
+        if let Some(name) = current_geo_tag(&rule.name, k) {
+            rule.name = name.into();
+            changed = true;
+        }
+    }
+    if !changed {
+        return false;
+    }
+    let mut seen = std::collections::HashSet::new();
+    repo.rules.retain(|rule| {
+        seen.insert((
+            rule.matcher,
+            rule.name.clone(),
+            rule.server_id.clone(),
+            rule.preset_id.clone(),
+            rule.enabled,
+        ))
+    });
     repo.rules = ordered_rules(&repo.rules).into_iter().cloned().collect();
     true
 }

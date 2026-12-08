@@ -747,7 +747,7 @@ fn dns_policy_keeps_mode_and_geo_rules_on_the_live_path() {
     rules.rules.extend([
         Rule {
             id: "geo-site".into(),
-            name: "antifilter".into(),
+            name: "ru-blocked".into(),
             matcher: RuleMatcher::Geosite,
             server_id: "subscription".into(),
             enabled: true,
@@ -1307,7 +1307,8 @@ fn geo_rules_xray_config_compilation() {
         },
         Rule {
             id: "r2".into(),
-            name: "geosite:antifilter".into(), // prefix should be stripped
+            // The prefix is stripped and the old NetworkKeeper list maps to its successor.
+            name: "geosite:antifilter".into(),
             matcher: RuleMatcher::Geosite,
             server_id: "subscription".into(),
             enabled: true,
@@ -1347,9 +1348,9 @@ fn geo_rules_xray_config_compilation() {
     assert!(private.get("domain").is_none());
     assert_eq!(private["outboundTag"], "direct");
 
-    let antifilter = rule(&|rule| rule["domain"][0] == "geosite:antifilter");
-    assert!(antifilter.get("ip").is_none());
-    assert_eq!(antifilter["outboundTag"], "proxy");
+    let blocked = rule(&|rule| rule["domain"][0] == "geosite:ru-blocked");
+    assert!(blocked.get("ip").is_none());
+    assert_eq!(blocked["outboundTag"], "proxy");
 
     let category_ru = rule(&|rule| rule["domain"][0] == "geosite:category-ru");
     assert_eq!(category_ru["outboundTag"], "block");
@@ -1429,14 +1430,14 @@ fn preset_application_idempotency_and_preservation() {
             "Discord.exe",
             "private",
             "category-ru",
+            "ru-available-only-inside",
             "ru",
-            "antifilter",
-            "antifilter-community",
             "discord",
+            "ru-blocked",
             "telegram",
             "youtube",
-            "antifilter",
-            "antifilter-community",
+            "ru-blocked",
+            "ru-blocked-community",
             "telegram"
         ]
     );
@@ -1456,12 +1457,15 @@ fn preset_application_idempotency_and_preservation() {
 
     // Check bypass-blocking
     let bb = generate_preset_rules("bypass-blocking", "sub-1").unwrap();
-    assert_eq!(bb.len(), 8);
-    assert_eq!(bb[0].name, "antifilter");
+    assert_eq!(bb.len(), 7);
+    assert!(bb
+        .iter()
+        .any(|r| r.name == "ru-blocked"
+            && r.matcher == crate::storage::repository::RuleMatcher::Geosite));
     let rd = generate_preset_rules("russia-direct", "sub-1").unwrap();
     assert_eq!(
         rd.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
-        vec!["private", "category-ru", "ru"]
+        vec!["private", "category-ru", "ru-available-only-inside", "ru"]
     );
 
     // Check case-insensitive prefix normalization
@@ -1471,7 +1475,7 @@ fn preset_application_idempotency_and_preservation() {
     );
     assert_eq!(
         crate::storage::repository::normalize_geo_tag("GEOSITE:antifilter", "geosite").unwrap(),
-        "antifilter"
+        "ru-blocked"
     );
     assert_eq!(
         crate::storage::repository::normalize_geo_tag("GeoIP:ru", "geoip").unwrap(),
@@ -2451,9 +2455,100 @@ mod hwid_tests {
     }
 }
 
-mod native;
-mod reliability;
-mod subscription_compat;
 mod auto_probe;
 mod auto_routing;
 mod dns_fallback;
+mod native;
+mod reliability;
+mod subscription_compat;
+
+#[test]
+fn saved_rules_move_to_the_runetfreedom_categories() {
+    use crate::services::catalog_service::migrate_geo_tags;
+    use crate::storage::repository::{Rule, RuleMatcher};
+    let row = |id: &str, name: &str, matcher, server: &str, preset: Option<&str>| Rule {
+        id: id.into(),
+        name: name.into(),
+        matcher,
+        server_id: server.into(),
+        enabled: true,
+        preset_id: preset.map(Into::into),
+        is_domain: false,
+    };
+    let mut repo = Repository::default();
+    // A preset saved by an older build, pointing at one server.
+    for (name, matcher, server) in [
+        ("private", RuleMatcher::Geoip, "direct"),
+        ("category-ru", RuleMatcher::Geosite, "direct"),
+        ("ru", RuleMatcher::Geoip, "direct"),
+        ("antifilter", RuleMatcher::Geosite, "node-1"),
+        ("antifilter-community", RuleMatcher::Geosite, "node-1"),
+        ("antifilter", RuleMatcher::Geoip, "node-1"),
+        ("antifilter-community", RuleMatcher::Geoip, "node-1"),
+    ] {
+        repo.rules
+            .push(row(name, name, matcher, server, Some("bypass-blocking")));
+    }
+    // A user's rows: two that become the same list, and one unrelated.
+    repo.rules
+        .push(row("a", "antifilter", RuleMatcher::Geosite, "direct", None));
+    repo.rules.push(row(
+        "b",
+        "antifilter-community",
+        RuleMatcher::Geosite,
+        "direct",
+        None,
+    ));
+    repo.rules
+        .push(row("c", "google", RuleMatcher::Geosite, "node-2", None));
+    assert!(migrate_geo_tags(&mut repo));
+    let names = |preset: Option<&str>| {
+        let mut names: Vec<_> = repo
+            .rules
+            .iter()
+            .filter(|r| r.preset_id.as_deref() == preset)
+            .map(|r| (r.name.clone(), r.server_id.clone()))
+            .collect();
+        names.sort();
+        names
+    };
+    let preset = names(Some("bypass-blocking"));
+    assert!(preset.contains(&("ru-blocked".into(), "node-1".into())));
+    assert!(preset.contains(&("ru-blocked-community".into(), "node-1".into())));
+    assert!(!preset
+        .iter()
+        .any(|(name, _)| name.starts_with("antifilter")));
+    assert_eq!(
+        names(None),
+        [
+            ("google".to_string(), "node-2".to_string()),
+            ("ru-blocked".to_string(), "direct".to_string())
+        ]
+    );
+    // Current rules are left alone.
+    let migrated = repo.rules.clone();
+    assert!(!migrate_geo_tags(&mut repo));
+    assert_eq!(repo.rules, migrated);
+}
+
+#[test]
+fn a_database_from_the_old_source_is_replaced_by_the_bundled_one() {
+    let runtime = crate::runtime::RuntimePaths::new(
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("runtime"),
+    );
+    let data = tempfile::tempdir().unwrap();
+    crate::xray::geo::ensure_initialized(&runtime, data.path()).unwrap();
+    let path = crate::xray::geo::metadata_path(data.path());
+    let mut meta: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let generation = meta["generation"].clone();
+    meta["source"] = "NetworkKeeper/v2ray-rules-ru".into();
+    std::fs::write(&path, serde_json::to_vec(&meta).unwrap()).unwrap();
+    assert!(crate::xray::geo::info(data.path()).valid);
+    crate::xray::geo::ensure_initialized(&runtime, data.path()).unwrap();
+    let info = crate::xray::geo::info(data.path());
+    assert_eq!(info.source, crate::xray::geo::GEO_SOURCE_NAME);
+    assert_eq!(info.version, crate::xray::geo::BUNDLED_GEO_VERSION);
+    let meta: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_ne!(meta["generation"], generation);
+}
