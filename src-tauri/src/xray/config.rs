@@ -531,6 +531,37 @@ pub fn build(
     if repo.settings.bypass_lan {
         rules.push(json!({"type":"field","ip":["127.0.0.0/8","10.0.0.0/8","172.16.0.0/12","192.168.0.0/16","169.254.0.0/16","::1/128","fc00::/7","fe80::/10"],"outboundTag":"direct"}));
     }
+    // Programs on the kill switch must never be sent to `direct` by Rules mode,
+    // automatic routing, or Discord voice fallback.
+    if cfg!(windows) && repo.kill_switch.enabled && !repo.kill_switch.apps.is_empty() {
+        let mut names = Vec::new();
+        let all_paths = repo
+            .kill_switch
+            .apps
+            .iter()
+            .chain(repo.kill_switch.filtered.iter().flatten());
+        for path in all_paths {
+            if let Some(file) = std::path::Path::new(path)
+                .file_name()
+                .and_then(|n| n.to_str())
+            {
+                for variant in process_names(file) {
+                    if !names.contains(&variant) {
+                        names.push(variant);
+                    }
+                }
+            }
+        }
+        if !names.is_empty() {
+            let mut rule = json!({"type":"field","process":names});
+            if let Some(balancer) = &balancer_tag {
+                rule["balancerTag"] = json!(balancer);
+            } else {
+                rule["outboundTag"] = json!(target_tag);
+            }
+            rules.push(rule);
+        }
+    }
     // Some exits carry TCP and ordinary UDP but drop Discord's voice servers, and
     // a Discord call then sits on "No Route". The connect-time check records such
     // a server with another server that does carry Discord media, or `direct`

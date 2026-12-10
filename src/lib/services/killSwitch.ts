@@ -25,6 +25,20 @@ export interface KillSwitchSuggestion {
 	icon?: string;
 }
 
+export interface GuardStatus {
+	state: 'off' | 'allowed' | 'checking' | 'blocked';
+	country?: string;
+	frozenCount: number;
+	lockedCount: number;
+}
+
+export interface KillSwitchGuardOptions {
+	freezeProcesses?: boolean;
+	blockLaunch?: boolean;
+	geoCheck?: boolean;
+	blockedCountries?: string[];
+}
+
 export interface KillSwitchState {
 	enabled: boolean;
 	apps: KillSwitchApp[];
@@ -33,6 +47,11 @@ export interface KillSwitchState {
 	/** Some listed program is `unprotected`. */
 	pending: boolean;
 	suggestions: KillSwitchSuggestion[];
+	freezeProcesses: boolean;
+	blockLaunch: boolean;
+	geoCheck: boolean;
+	blockedCountries: string[];
+	guard?: GuardStatus;
 }
 
 export const killSwitch = writable<KillSwitchState>({
@@ -40,6 +59,10 @@ export const killSwitch = writable<KillSwitchState>({
 	apps: [],
 	pending: false,
 	suggestions: [],
+	freezeProcesses: true,
+	blockLaunch: true,
+	geoCheck: true,
+	blockedCountries: ['RU', 'CN', 'BY', 'IR'],
 });
 /** A change is waiting for Windows (and possibly its permission prompt). */
 export const killSwitchBusy = writable(false);
@@ -81,9 +104,16 @@ export async function refreshKillSwitchStatus(): Promise<void> {
 	await loaded;
 	const asked = changes;
 	try {
-		const active = await invoke<boolean | null>('get_kill_switch_status');
+		const status = await invoke<{
+			active?: boolean | null;
+			guard?: GuardStatus | null;
+		}>('get_kill_switch_status');
 		if (asked === changes)
-			killSwitch.update((state) => ({ ...state, active: active ?? undefined }));
+			killSwitch.update((state) => ({
+				...state,
+				active: status.active ?? state.active,
+				guard: status.guard ?? state.guard,
+			}));
 	} catch {
 		// Unknown: the page shows no warning.
 	}
@@ -108,10 +138,11 @@ export function mergePicked(
 
 let writes: Promise<void> = Promise.resolve();
 
-/** Saves the switch and its list; Windows gets the new filters first. */
+/** Saves the switch, guard options, and list; Windows gets the new filters first. */
 export function saveKillSwitch(
 	enabled: boolean,
 	apps: string[],
+	options?: KillSwitchGuardOptions,
 ): Promise<void> {
 	if (!runtime.isTauri) return Promise.resolve();
 	writes = writes.then(async () => {
@@ -122,14 +153,57 @@ export function saveKillSwitch(
 		let previous: KillSwitchState | undefined;
 		killSwitch.update((state) => {
 			previous = state;
-			return { ...state, enabled };
+			return {
+				...state,
+				enabled,
+				...(options?.freezeProcesses !== undefined
+					? { freezeProcesses: options.freezeProcesses }
+					: {}),
+				...(options?.blockLaunch !== undefined
+					? { blockLaunch: options.blockLaunch }
+					: {}),
+				...(options?.geoCheck !== undefined
+					? { geoCheck: options.geoCheck }
+					: {}),
+				...(options?.blockedCountries !== undefined
+					? { blockedCountries: options.blockedCountries }
+					: {}),
+			};
 		});
 		try {
 			killSwitch.set(
-				await invoke<KillSwitchState>('set_kill_switch', { enabled, apps }),
+				await invoke<KillSwitchState>('set_kill_switch', {
+					enabled,
+					apps,
+					freezeProcesses: options?.freezeProcesses,
+					blockLaunch: options?.blockLaunch,
+					geoCheck: options?.geoCheck,
+					blockedCountries: options?.blockedCountries,
+				}),
 			);
 		} catch (error) {
 			if (previous) killSwitch.set(previous);
+			killSwitchError.set(errorCode(error));
+		} finally {
+			changes += 1;
+			killSwitchBusy.set(false);
+		}
+	});
+	return writes;
+}
+
+/** Immediately unlocks all files, resumes frozen processes, and disables kill switch. */
+export function emergencyUnlockKillSwitch(): Promise<void> {
+	if (!runtime.isTauri) return Promise.resolve();
+	writes = writes.then(async () => {
+		changes += 1;
+		killSwitchBusy.set(true);
+		killSwitchError.set('');
+		try {
+			killSwitch.set(
+				await invoke<KillSwitchState>('emergency_unlock_kill_switch'),
+			);
+		} catch (error) {
 			killSwitchError.set(errorCode(error));
 		} finally {
 			changes += 1;

@@ -645,13 +645,27 @@ pub fn installed() -> Option<bool> {
 
 // Service side ------------------------------------------------------------------
 
+use super::kill_switch_guard::{self, GuardConfig, GuardSnapshot};
+
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 enum Request {
-    /// Replace the filters with ones for these programs.
-    Apply { apps: Vec<String> },
-    /// Only tell whether Windows holds the filters.
+    /// Replace the filters and guard settings with ones for these programs.
+    Apply {
+        apps: Vec<String>,
+        #[serde(default)]
+        freeze_processes: bool,
+        #[serde(default)]
+        block_launch: bool,
+        #[serde(default)]
+        geo_check: bool,
+        #[serde(default)]
+        blocked_countries: Vec<String>,
+    },
+    /// Only tell whether Windows holds the filters and the live guard state.
     Status,
+    /// Immediately unlock every file, resume every process, and clear WFP filters.
+    EmergencyUnlock,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, PartialEq)]
@@ -660,10 +674,15 @@ enum Reply {
     Applied {
         missing: Vec<String>,
         active: Option<bool>,
+        #[serde(default)]
+        guard: GuardSnapshot,
     },
     Status {
         active: Option<bool>,
+        #[serde(default)]
+        guard: GuardSnapshot,
     },
+    Unlocked,
     Invalid,
     Failed,
 }
@@ -683,20 +702,58 @@ pub(super) async fn serve<P: AsyncRead + AsyncWrite + Unpin>(
     let reply = match request {
         Request::Status => Reply::Status {
             active: tokio::task::spawn_blocking(installed).await.ok().flatten(),
+            guard: kill_switch_guard::snapshot(),
         },
-        Request::Apply { apps } => {
-            match validate(&apps, windows_directory().as_deref(), &protected) {
-                Err(_) => Reply::Invalid,
-                Ok(apps) => match tokio::task::spawn_blocking(move || {
-                    apply(&apps).map(|missing| (missing, installed()))
+        Request::EmergencyUnlock => {
+            let ok = tokio::task::spawn_blocking(|| {
+                kill_switch_guard::emergency_unlock();
+                super::service::set_auto_start(false);
+                clear().is_ok()
+            })
+            .await
+            .unwrap_or(false);
+            if ok {
+                Reply::Unlocked
+            } else {
+                Reply::Failed
+            }
+        }
+        Request::Apply {
+            apps,
+            freeze_processes,
+            block_launch,
+            geo_check,
+            blocked_countries,
+        } => match validate(&apps, windows_directory().as_deref(), &protected) {
+            Err(_) => Reply::Invalid,
+            Ok(apps) => {
+                let guard_cfg = GuardConfig {
+                    apps: apps.clone(),
+                    freeze_processes,
+                    block_launch,
+                    geo_check,
+                    blocked_countries,
+                };
+                match tokio::task::spawn_blocking(move || {
+                    let result = apply(&apps).map(|missing| (missing, installed()));
+                    if result.is_ok() {
+                        let active_guard = guard_cfg.is_active();
+                        kill_switch_guard::update(guard_cfg);
+                        super::service::set_auto_start(active_guard);
+                    }
+                    result
                 })
                 .await
                 {
-                    Ok(Ok((missing, active))) => Reply::Applied { missing, active },
+                    Ok(Ok((missing, active))) => Reply::Applied {
+                        missing,
+                        active,
+                        guard: kill_switch_guard::snapshot(),
+                    },
                     _ => Reply::Failed,
-                },
+                }
             }
-        }
+        },
     };
     let bytes = serde_json::to_vec(&reply).map_err(|_| failed())?;
     super::helper::write_frame(pipe, &bytes).await
@@ -704,12 +761,29 @@ pub(super) async fn serve<P: AsyncRead + AsyncWrite + Unpin>(
 
 // Lumen side --------------------------------------------------------------------
 
+/// Options sent from Lumen to the service alongside the target executable list.
+#[derive(Clone, Debug, Default)]
+pub struct ApplyOptions {
+    pub freeze_processes: bool,
+    pub block_launch: bool,
+    pub geo_check: bool,
+    pub blocked_countries: Vec<String>,
+}
+
 /// What the service did with a list.
 pub struct Applied {
     /// The programs whose file was not found.
     pub missing: Vec<String>,
     /// Whether Windows now holds filters; `None` when the service could not tell.
     pub active: Option<bool>,
+    /// Live state of the application guard daemon.
+    pub guard: GuardSnapshot,
+}
+
+/// Full status returned by `status()`.
+pub struct StatusInfo {
+    pub active: Option<bool>,
+    pub guard: GuardSnapshot,
 }
 
 /// Send one request to the Lumen Tunnel service. With `install`, a missing or
@@ -742,30 +816,56 @@ async fn exchange(request: &Request, install: bool) -> Result<Reply> {
     serde_json::from_slice(&bytes).map_err(|_| failed())
 }
 
-/// Ask the Lumen Tunnel service to install filters for `apps` (an empty list
-/// removes them); see `exchange` for `install`.
-pub async fn request(apps: Vec<String>, install: bool) -> Result<Applied> {
-    match exchange(&Request::Apply { apps }, install).await? {
-        Reply::Applied { missing, active } => Ok(Applied { missing, active }),
+/// Ask the Lumen Tunnel service to install filters and configure the guard for
+/// `apps` (an empty list removes them); see `exchange` for `install`.
+pub async fn request(apps: Vec<String>, options: ApplyOptions, install: bool) -> Result<Applied> {
+    match exchange(
+        &Request::Apply {
+            apps,
+            freeze_processes: options.freeze_processes,
+            block_launch: options.block_launch,
+            geo_check: options.geo_check,
+            blocked_countries: options.blocked_countries,
+        },
+        install,
+    )
+    .await?
+    {
+        Reply::Applied {
+            missing,
+            active,
+            guard,
+        } => Ok(Applied {
+            missing,
+            active,
+            guard,
+        }),
         Reply::Invalid => Err(invalid("This program cannot be blocked")),
-        Reply::Status { .. } | Reply::Failed => Err(failed()),
+        Reply::Status { .. } | Reply::Unlocked | Reply::Failed => Err(failed()),
     }
 }
 
-/// Whether Windows holds the filters, as the service sees them: Lumen itself
-/// may not read them. `None` when the service cannot answer without being
-/// installed or updated, which needs a permission prompt.
-pub async fn status() -> Option<bool> {
+/// Whether Windows holds the filters and the live guard status, as the service
+/// sees them: Lumen itself may not read them.
+pub async fn status() -> Option<StatusInfo> {
     match exchange(&Request::Status, false).await {
-        Ok(Reply::Status { active }) => active,
+        Ok(Reply::Status { active, guard }) => Some(StatusInfo { active, guard }),
         _ => None,
     }
 }
 
-/// `--lumen-clear-kill-switch`, run by the uninstaller without elevation
-/// before `--lumen-uninstall-service`. The service of this build removes the
-/// filters with no prompt, so they go even when the user declines the
-/// uninstaller's administrator prompt that follows. 0 when they are gone.
+/// Ask the service to immediately unlock all files, resume all frozen
+/// processes, and clear WFP filters.
+pub async fn emergency_unlock() -> Result<()> {
+    match exchange(&Request::EmergencyUnlock, false).await? {
+        Reply::Unlocked => Ok(()),
+        _ => Err(failed()),
+    }
+}
+
+/// `--lumen-clear-kill-switch` and `--lumen-unlock-kill-switch`: unlock every
+/// locked file, resume every frozen process, and remove all WFP filters.
+/// 0 when they are gone.
 pub fn clear_through_service() -> i32 {
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -773,12 +873,9 @@ pub fn clear_through_service() -> i32 {
     else {
         return 1;
     };
-    match runtime.block_on(request(Vec::new(), false)) {
-        Ok(Applied {
-            active: Some(true), ..
-        })
-        | Err(_) => 1,
-        Ok(_) => 0,
+    match runtime.block_on(emergency_unlock()) {
+        Ok(()) => 0,
+        Err(_) => 1,
     }
 }
 
@@ -1021,8 +1118,18 @@ mod tests {
             Reply::Applied {
                 missing: apps(&[r"C:\Gone\app.exe"]),
                 active: Some(true),
+                guard: GuardSnapshot {
+                    state: "blocked".into(),
+                    country: Some("RU".into()),
+                    frozen_count: 2,
+                    locked_count: 3,
+                },
             },
-            Reply::Status { active: None },
+            Reply::Status {
+                active: None,
+                guard: GuardSnapshot::default(),
+            },
+            Reply::Unlocked,
             Reply::Invalid,
             Reply::Failed,
         ] {
@@ -1039,7 +1146,14 @@ mod tests {
         let client = Path::new(r"C:\Lumen\Lumen.exe");
         for list in [&["app.exe"][..], &[r"C:\Lumen\Lumen.exe"][..]] {
             let (mut lumen, mut service) = tokio::io::duplex(64 * 1024);
-            let request = serde_json::to_vec(&Request::Apply { apps: apps(list) }).unwrap();
+            let request = serde_json::to_vec(&Request::Apply {
+                apps: apps(list),
+                freeze_processes: true,
+                block_launch: true,
+                geo_check: true,
+                blocked_countries: vec!["RU".into()],
+            })
+            .unwrap();
             write_frame(&mut lumen, &request).await.unwrap();
             serve(&mut service, client).await.unwrap();
             let reply = read_frame(&mut lumen).await.unwrap();

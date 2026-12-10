@@ -47,6 +47,28 @@ pub struct KillSwitchSuggestion {
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Clone, Debug, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GuardStatusDto {
+    /// `"off" | "allowed" | "checking" | "blocked"`
+    pub state: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub country: Option<String>,
+    pub frozen_count: usize,
+    pub locked_count: usize,
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KillSwitchStatusDto {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub active: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub guard: Option<GuardStatusDto>,
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KillSwitchDto {
@@ -59,6 +81,12 @@ pub struct KillSwitchDto {
     /// Some program on the list is not blocked yet (`unprotected`).
     pub pending: bool,
     pub suggestions: Vec<KillSwitchSuggestion>,
+    pub freeze_processes: bool,
+    pub block_launch: bool,
+    pub geo_check: bool,
+    pub blocked_countries: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub guard: Option<GuardStatusDto>,
 }
 
 /// What Lumen learned this session; the filters themselves are in Windows.
@@ -72,6 +100,8 @@ struct Runtime {
     unprotected: HashSet<String>,
     /// Whether Windows held the filters at the last change.
     active: Option<bool>,
+    /// Last live guard status reported by the service.
+    guard: Option<GuardStatusDto>,
     /// Path and origin of programs listed ones started, newest first.
     suggestions: Vec<(String, String)>,
 }
@@ -88,8 +118,33 @@ fn runtime<T>(use_it: impl FnOnce(&mut Runtime) -> T) -> T {
         failed: None,
         unprotected: HashSet::new(),
         active: None,
+        guard: None,
         suggestions: Vec::new(),
     }))
+}
+
+#[cfg(windows)]
+fn guard_dto(snapshot: crate::platform::kill_switch_guard::GuardSnapshot) -> GuardStatusDto {
+    GuardStatusDto {
+        state: snapshot.state,
+        country: snapshot.country,
+        frozen_count: snapshot.frozen_count,
+        locked_count: snapshot.locked_count,
+    }
+}
+
+#[cfg(windows)]
+fn apply_options(settings: &KillSwitch) -> crate::platform::kill_switch::ApplyOptions {
+    if settings.enabled && !settings.apps.is_empty() {
+        crate::platform::kill_switch::ApplyOptions {
+            freeze_processes: settings.freeze_processes,
+            block_launch: settings.block_launch,
+            geo_check: settings.geo_check,
+            blocked_countries: settings.blocked_countries.clone(),
+        }
+    } else {
+        crate::platform::kill_switch::ApplyOptions::default()
+    }
 }
 
 /// How often Lumen looks for new versions and programs listed ones start.
@@ -118,10 +173,11 @@ async fn describe(settings: KillSwitch, active: Option<bool>) -> Result<KillSwit
         icons::get_app_icon,
         kill_switch_scope::{lower, program_name},
     };
-    let (unprotected, known, suggestions) = runtime(|runtime| {
+    let (unprotected, known, guard, suggestions) = runtime(|runtime| {
         (
             runtime.unprotected.clone(),
             runtime.active,
+            runtime.guard.clone(),
             runtime.suggestions.clone(),
         )
     });
@@ -153,6 +209,11 @@ async fn describe(settings: KillSwitch, active: Option<bool>) -> Result<KillSwit
                 origin,
             })
             .collect(),
+        freeze_processes: settings.freeze_processes,
+        block_launch: settings.block_launch,
+        geo_check: settings.geo_check,
+        blocked_countries: settings.blocked_countries,
+        guard,
     })
     .await
     .map_err(|_| BackendError::new("KILL_SWITCH_FAILED", "Could not read the kill switch"))
@@ -176,41 +237,69 @@ pub async fn get_kill_switch(state: tauri::State<'_, Arc<AppState>>) -> Result<K
     describe(settings, None).await
 }
 
-/// Whether Windows holds the filters. Lumen runs without administrator rights
-/// and may not read them, so the service is asked; it is started if needed but
-/// never installed. `None` when nobody could tell.
+/// Whether Windows holds the filters and the live guard state. Lumen runs
+/// without administrator rights and may not read them, so the service is asked;
+/// it is started if needed but never installed.
 #[cfg(windows)]
 #[tauri::command]
-pub async fn get_kill_switch_status() -> Result<Option<bool>> {
+pub async fn get_kill_switch_status() -> Result<KillSwitchStatusDto> {
     let local = tokio::task::spawn_blocking(crate::platform::kill_switch::installed)
         .await
         .ok()
         .flatten();
-    Ok(match local {
-        Some(active) => Some(active),
-        None => crate::platform::kill_switch::status().await,
-    })
+    let remote = crate::platform::kill_switch::status().await;
+    let active = remote.as_ref().and_then(|s| s.active).or(local);
+    let guard = remote.map(|s| guard_dto(s.guard));
+    runtime(|runtime| {
+        if active.is_some() {
+            runtime.active = active;
+        }
+        if guard.is_some() {
+            runtime.guard = guard.clone();
+        }
+    });
+    Ok(KillSwitchStatusDto { active, guard })
 }
 
 /// Changes are serialized: each one replaces every filter.
 #[cfg(windows)]
 static CHANGE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// The files the filters name for `apps`: each program and every installed
-/// version of it.
+/// The files the filters and guard name for `apps`: each program, every
+/// installed version of it, and sibling `.exe` files in its dedicated folder.
 #[cfg(windows)]
 fn targets(apps: &[String]) -> Vec<String> {
-    use crate::platform::{kill_switch::MAX_APPS, kill_switch_scope as scope};
+    use crate::platform::{
+        kill_switch::{self, MAX_APPS},
+        kill_switch_scope as scope,
+    };
+    let windows = kill_switch::windows_directory();
+    let own: Vec<_> = std::env::current_exe().into_iter().collect();
     let mut seen = HashSet::new();
     let mut result = Vec::new();
-    let versions = apps.iter().flat_map(|app| {
-        scope::pattern(app)
-            .map(|pattern| pattern.expand())
-            .unwrap_or_default()
-            .into_iter()
-            .map(|path| path.to_string_lossy().into_owned())
-    });
-    for path in apps.iter().cloned().chain(versions) {
+    let versions: Vec<String> = apps
+        .iter()
+        .flat_map(|app| {
+            scope::pattern(app)
+                .map(|pattern| pattern.expand())
+                .unwrap_or_default()
+                .into_iter()
+                .map(|path| path.to_string_lossy().into_owned())
+        })
+        .collect();
+    let folder_exes: Vec<String> = apps
+        .iter()
+        .chain(versions.iter())
+        .flat_map(|app| scope::folder_executables(app))
+        .map(|path| path.to_string_lossy().into_owned())
+        .filter(|path| kill_switch::validate(std::slice::from_ref(path), windows.as_deref(), &own).is_ok())
+        .collect();
+    for path in apps
+        .iter()
+        .cloned()
+        .chain(versions)
+        .chain(folder_exes)
+    {
         if seen.insert(scope::lower(&path)) {
             result.push(path);
         }
@@ -262,6 +351,10 @@ fn edited(previous: &KillSwitch, enabled: bool, apps: Vec<String>) -> KillSwitch
         origins,
         ignored,
         filtered: previous.filtered.clone(),
+        freeze_processes: previous.freeze_processes,
+        block_launch: previous.block_launch,
+        geo_check: previous.geo_check,
+        blocked_countries: previous.blocked_countries.clone(),
     }
 }
 
@@ -271,8 +364,12 @@ pub async fn set_kill_switch(
     state: tauri::State<'_, Arc<AppState>>,
     enabled: bool,
     apps: Vec<String>,
+    freeze_processes: Option<bool>,
+    block_launch: Option<bool>,
+    geo_check: Option<bool>,
+    blocked_countries: Option<Vec<String>>,
 ) -> Result<KillSwitchDto> {
-    use crate::platform::{kill_switch, kill_switch_scope::Program};
+    use crate::platform::{kill_switch, kill_switch_guard, kill_switch_scope::Program};
     let _change = CHANGE.lock().await;
     if apps.len() > kill_switch::MAX_LISTED {
         return Err(BackendError::new(
@@ -294,6 +391,18 @@ pub async fn set_kill_switch(
         .collect();
     let previous = state.repository.read().await.kill_switch.clone();
     let mut settings = edited(&previous, enabled, apps);
+    if let Some(value) = freeze_processes {
+        settings.freeze_processes = value;
+    }
+    if let Some(value) = block_launch {
+        settings.block_launch = value;
+    }
+    if let Some(value) = geo_check {
+        settings.geo_check = value;
+    }
+    if let Some(countries) = blocked_countries {
+        settings.blocked_countries = kill_switch_guard::normalize_countries(&countries);
+    }
     // Filters exist only for a list that is switched on. Editing the list while
     // the switch is off, or switching on an empty one, needs no administrator
     // rights. Saving an unchanged list that is on installs it again.
@@ -306,17 +415,21 @@ pub async fn set_kill_switch(
         Vec::new()
     };
     let installed = previous.enabled && !previous.apps.is_empty();
+    let options = apply_options(&settings);
+    let mut guard_status = None;
     let active = if !wanted.is_empty() || installed {
-        let applied = kill_switch::request(wanted.clone(), true).await?;
+        let applied = kill_switch::request(wanted.clone(), options, true).await?;
         settings.filtered = Some(covered(&wanted, &applied.missing));
+        guard_status = Some(guard_dto(applied.guard));
         applied.active
     } else {
         // Windows should hold no filters. Ones Lumen does not know about (its
         // settings were lost, or not saved after a change) are removed when the
         // service can do it without asking.
-        match kill_switch::request(Vec::new(), false).await {
+        match kill_switch::request(Vec::new(), options, false).await {
             Ok(applied) => {
                 settings.filtered = Some(Vec::new());
+                guard_status = Some(guard_dto(applied.guard));
                 applied.active
             }
             Err(error) => {
@@ -329,6 +442,9 @@ pub async fn set_kill_switch(
         runtime.failed = None;
         runtime.unprotected.clear();
         runtime.active = active;
+        if guard_status.is_some() {
+            runtime.guard = guard_status;
+        }
         let listed: Vec<Program> = settings.apps.iter().map(|app| Program::new(app)).collect();
         runtime
             .suggestions
@@ -336,6 +452,34 @@ pub async fn set_kill_switch(
     });
     save(&state, settings.clone()).await?;
     describe(settings, active).await
+}
+
+/// Immediately unlocks every locked file, resumes every frozen process, removes
+/// WFP filters, and turns the kill switch off.
+#[cfg(windows)]
+#[tauri::command]
+pub async fn emergency_unlock_kill_switch(
+    state: tauri::State<'_, Arc<AppState>>,
+) -> Result<KillSwitchDto> {
+    let _change = CHANGE.lock().await;
+    crate::platform::kill_switch::emergency_unlock().await?;
+    let mut settings = state.repository.read().await.kill_switch.clone();
+    settings.enabled = false;
+    settings.filtered = Some(Vec::new());
+    runtime(|runtime| {
+        runtime.failed = None;
+        runtime.unprotected.clear();
+        runtime.active = Some(false);
+        runtime.guard = Some(GuardStatusDto {
+            state: "off".into(),
+            country: None,
+            frozen_count: 0,
+            locked_count: 0,
+        });
+        runtime.suggestions.clear();
+    });
+    save(&state, settings.clone()).await?;
+    describe(settings, Some(false)).await
 }
 
 /// Takes a suggested program off the suggestions for good; adding it to the
@@ -534,8 +678,10 @@ async fn pass(state: &AppState) -> bool {
             None => true,
         });
     let mut active = None;
+    let mut guard_status = None;
     if due {
-        match crate::platform::kill_switch::request(survey.targets.clone(), false).await {
+        let options = apply_options(&next);
+        match crate::platform::kill_switch::request(survey.targets.clone(), options, false).await {
             Ok(applied) => {
                 if !applied.missing.is_empty() {
                     log::warn!(
@@ -545,6 +691,7 @@ async fn pass(state: &AppState) -> bool {
                 }
                 next.filtered = Some(covered(&survey.targets, &applied.missing));
                 active = Some(applied.active);
+                guard_status = Some(guard_dto(applied.guard));
                 runtime(|runtime| runtime.failed = None);
             }
             Err(error) => {
@@ -578,6 +725,9 @@ async fn pass(state: &AppState) -> bool {
         if let Some(now) = active.filter(|now| *now != runtime.active) {
             runtime.active = now;
             shown = true;
+        }
+        if let Some(guard) = guard_status {
+            runtime.guard = Some(guard);
         }
         let before = runtime.suggestions.clone();
         for (path, origin) in survey.suggestions.into_iter().rev() {
@@ -642,13 +792,17 @@ pub async fn set_kill_switch(
     _state: tauri::State<'_, Arc<AppState>>,
     _enabled: bool,
     _apps: Vec<String>,
+    _freeze_processes: Option<bool>,
+    _block_launch: Option<bool>,
+    _geo_check: Option<bool>,
+    _blocked_countries: Option<Vec<String>>,
 ) -> Result<KillSwitchDto> {
     Err(unsupported())
 }
 
 #[cfg(not(windows))]
 #[tauri::command]
-pub async fn get_kill_switch_status() -> Result<Option<bool>> {
+pub async fn get_kill_switch_status() -> Result<KillSwitchStatusDto> {
     Err(unsupported())
 }
 
@@ -657,6 +811,14 @@ pub async fn get_kill_switch_status() -> Result<Option<bool>> {
 pub async fn dismiss_kill_switch_suggestion(
     _state: tauri::State<'_, Arc<AppState>>,
     _path: String,
+) -> Result<KillSwitchDto> {
+    Err(unsupported())
+}
+
+#[cfg(not(windows))]
+#[tauri::command]
+pub async fn emergency_unlock_kill_switch(
+    _state: tauri::State<'_, Arc<AppState>>,
 ) -> Result<KillSwitchDto> {
     Err(unsupported())
 }

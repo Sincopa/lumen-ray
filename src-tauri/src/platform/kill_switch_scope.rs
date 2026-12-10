@@ -605,6 +605,99 @@ pub fn launched(
     result
 }
 
+/// Maximum executables collected from one app's folder tree.
+const FOLDER_EXES_LIMIT: usize = 64;
+
+/// Shared directories whose sibling `.exe` files belong to unrelated programs
+/// and must never be swept into one app's kill switch scope.
+const SHARED_FOLDERS: &[&str] = &[
+    "windows",
+    "system32",
+    "syswow64",
+    "program files",
+    "program files (x86)",
+    "programdata",
+    "users",
+    "desktop",
+    "downloads",
+    "documents",
+    "appdata",
+    "local",
+    "roaming",
+    "locallow",
+    "programs",
+    "windowsapps",
+    "temp",
+    "tmp",
+];
+
+/// Whether `dir` looks like a dedicated application folder rather than a drive
+/// root, user profile folder, or shared install directory.
+pub fn is_safe_app_folder(dir: &Path) -> bool {
+    let Some((_, names)) = parts(dir) else {
+        return false;
+    };
+    if names.is_empty() {
+        return false;
+    }
+    let last = names.last().map(|s| s.to_ascii_lowercase()).unwrap_or_default();
+    if SHARED_FOLDERS.contains(&last.as_str()) {
+        return false;
+    }
+    // `C:\Users\<user>` itself is a user profile root, not an app folder.
+    if names.len() == 2 && names[0].eq_ignore_ascii_case("users") {
+        return false;
+    }
+    // A single top-level folder like `C:\Tools` could still hold an app,
+    // except known system/shared roots which are already filtered above.
+    true
+}
+
+fn collect_exes(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
+    if found.len() >= FOLDER_EXES_LIMIT {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten().take(512) {
+        if found.len() >= FOLDER_EXES_LIMIT {
+            break;
+        }
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        let path = entry.path();
+        if kind.is_file() {
+            if path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+            {
+                found.push(path);
+            }
+        } else if kind.is_dir() && depth > 0 {
+            collect_exes(&path, depth - 1, found);
+        }
+    }
+}
+
+/// Every `.exe` in the application's dedicated folder (up to depth 2), so
+/// helpers and sibling binaries are covered immediately without waiting for
+/// them to launch. Returns empty if the parent is a shared directory.
+pub fn folder_executables(app: &str) -> Vec<PathBuf> {
+    let Some(parent) = Path::new(app).parent() else {
+        return Vec::new();
+    };
+    if !is_safe_app_folder(parent) || !parent.is_dir() {
+        return Vec::new();
+    }
+    let mut found = Vec::new();
+    collect_exes(parent, 2, &mut found);
+    found.sort_by_key(|p| lower(&p.to_string_lossy()));
+    found.dedup_by(|a, b| lower(&a.to_string_lossy()) == lower(&b.to_string_lossy()));
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -800,5 +893,36 @@ mod tests {
             ]
         );
         assert!(found.iter().all(|(_, origin)| *origin == 0));
+    }
+
+    #[test]
+    fn folder_scope_skips_shared_roots_and_collects_helpers() {
+        assert!(!is_safe_app_folder(Path::new(r"C:\")));
+        assert!(!is_safe_app_folder(Path::new(r"C:\Program Files")));
+        assert!(!is_safe_app_folder(Path::new(r"C:\Users\alice")));
+        assert!(!is_safe_app_folder(Path::new(r"C:\Users\alice\Downloads")));
+        assert!(!is_safe_app_folder(Path::new(
+            r"C:\Users\alice\AppData\Local\Programs"
+        )));
+        assert!(is_safe_app_folder(Path::new(
+            r"C:\Users\alice\AppData\Local\Programs\Claude"
+        )));
+
+        let root = tempfile::tempdir().unwrap();
+        let app_dir = root.path().join("MyApp");
+        let helper_dir = app_dir.join("resources").join("bin");
+        let too_deep = helper_dir.join("deep");
+        std::fs::create_dir_all(&too_deep).unwrap();
+        let main_exe = app_dir.join("app.exe");
+        let helper_exe = helper_dir.join("helper.exe");
+        let deep_exe = too_deep.join("deep.exe");
+        std::fs::write(&main_exe, b"").unwrap();
+        std::fs::write(&helper_exe, b"").unwrap();
+        std::fs::write(&deep_exe, b"").unwrap();
+
+        let found = folder_executables(&main_exe.to_string_lossy());
+        assert!(found.contains(&main_exe));
+        assert!(found.contains(&helper_exe));
+        assert!(!found.contains(&deep_exe));
     }
 }

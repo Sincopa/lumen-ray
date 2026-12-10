@@ -16,6 +16,8 @@ pub mod icons;
 #[cfg(windows)]
 pub mod kill_switch;
 #[cfg(windows)]
+pub mod kill_switch_guard;
+#[cfg(windows)]
 pub mod kill_switch_scope;
 #[cfg(windows)]
 pub mod network;

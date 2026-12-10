@@ -304,9 +304,13 @@ pub struct Repository {
     #[serde(default)]
     pub kill_switch: KillSwitch,
 }
+pub fn default_blocked_countries() -> Vec<String> {
+    vec!["RU".into(), "CN".into(), "BY".into(), "IR".into()]
+}
 /// Programs that may reach the network only through Lumen (Windows; see
-/// platform::kill_switch). The list stays while the switch is off.
-#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// platform::kill_switch and platform::kill_switch_guard). The list stays
+/// while the switch is off.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KillSwitch {
     #[serde(default)]
@@ -328,6 +332,35 @@ pub struct KillSwitch {
     /// before Lumen kept it, whose filters name `apps` as they are.
     #[serde(default)]
     pub filtered: Option<Vec<String>>,
+    /// Freeze running processes of listed apps (`NtSuspendProcess`) when the
+    /// VPN is down or its exit country is blocked; resume when valid VPN returns.
+    #[serde(default = "default_true")]
+    pub freeze_processes: bool,
+    /// Deny execute permission (`icacls`) on listed apps' `.exe` files when
+    /// the VPN is down or its exit country is blocked; restore when valid VPN returns.
+    #[serde(default = "default_true")]
+    pub block_launch: bool,
+    /// Verify the tunnel exit country via Cloudflare through the tunnel itself.
+    #[serde(default = "default_true")]
+    pub geo_check: bool,
+    /// ISO 3166-1 alpha-2 country codes that count as "no valid VPN".
+    #[serde(default = "default_blocked_countries")]
+    pub blocked_countries: Vec<String>,
+}
+impl Default for KillSwitch {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            apps: Vec::new(),
+            origins: BTreeMap::new(),
+            ignored: Vec::new(),
+            filtered: None,
+            freeze_processes: true,
+            block_launch: true,
+            geo_check: true,
+            blocked_countries: default_blocked_countries(),
+        }
+    }
 }
 impl Default for Repository {
     fn default() -> Self {

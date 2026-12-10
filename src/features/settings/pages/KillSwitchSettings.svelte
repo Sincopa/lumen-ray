@@ -11,6 +11,7 @@
 	import { nativeSettings } from '../../../lib/services/settings';
 	import {
 		dismissKillSwitchSuggestion,
+		emergencyUnlockKillSwitch,
 		killSwitch,
 		killSwitchBusy,
 		killSwitchError,
@@ -37,8 +38,36 @@
 		(!$killSwitch.enabled || $killSwitch.apps.length === 0) &&
 			$killSwitch.active === true,
 	);
+	let countriesDraft = $derived($killSwitch.blockedCountries.join(', '));
 
-	onMount(() => void refreshKillSwitchStatus());
+	let guard = $derived($killSwitch.guard);
+	let guardStatusText = $derived.by(() => {
+		if (!guard || guard.state === 'off') return '';
+		if (guard.state === 'allowed') {
+			return guard.country
+				? t('settings.killSwitchStatusAllowed', { country: guard.country })
+				: t('settings.killSwitchStatusAllowedNoGeo');
+		}
+		if (guard.state === 'checking') {
+			return t('settings.killSwitchStatusChecking');
+		}
+		return t('settings.killSwitchStatusBlocked', {
+			frozen: String(guard.frozenCount),
+			locked: String(guard.lockedCount),
+		});
+	});
+	let canEmergencyUnlock = $derived(
+		$killSwitch.enabled ||
+			leftover ||
+			(guard?.frozenCount ?? 0) > 0 ||
+			(guard?.lockedCount ?? 0) > 0,
+	);
+
+	onMount(() => {
+		void refreshKillSwitchStatus();
+		const timer = setInterval(() => void refreshKillSwitchStatus(), 3000);
+		return () => clearInterval(timer);
+	});
 	let errorText = $derived(
 		$killSwitchError === 'permissionDenied'
 			? t('settings.killSwitchDenied')
@@ -52,6 +81,20 @@
 			$killSwitch.enabled,
 			paths.filter((known) => known !== path),
 		);
+	}
+
+	function saveCountries() {
+		const parsed = countriesDraft
+			.split(/[\s,;]+/)
+			.map((c) => c.trim().toUpperCase())
+			.filter((c) => /^[A-Z]{2}$/.test(c));
+		const unique = [...new Set(parsed)];
+		countriesDraft = unique.join(', ');
+		if (unique.join(',') !== $killSwitch.blockedCountries.join(',')) {
+			void saveKillSwitch($killSwitch.enabled, paths, {
+				blockedCountries: unique,
+			});
+		}
 	}
 
 	// Programs listed ones started; only shown while the switch is on.
@@ -72,7 +115,82 @@
 			/>
 		</SettingRow>
 	</div>
+	{#if guardStatusText}
+		<div
+			class="ks-status"
+			class:ks-status-allowed={guard?.state === 'allowed'}
+			class:ks-status-checking={guard?.state === 'checking'}
+			class:ks-status-blocked={guard?.state === 'blocked'}
+		>
+			<span class="ks-dot"></span>
+			<span>{guardStatusText}</span>
+		</div>
+	{/if}
 	<SettingHint text={t('settings.killSwitchHint')} />
+</section>
+
+<section class="settings-section">
+	<h2 class="section-title">{t('settings.killSwitchProtection')}</h2>
+	<div class="settings-group">
+		<SettingRow label={t('settings.killSwitchFreeze')}>
+			<ToggleSwitch
+				mode="checkbox"
+				disabled={locked}
+				ariaLabel={t('settings.killSwitchFreeze')}
+				checked={$killSwitch.freezeProcesses}
+				onchange={(value) =>
+					void saveKillSwitch($killSwitch.enabled, paths, {
+						freezeProcesses: value,
+					})}
+			/>
+		</SettingRow>
+		<SettingRow label={t('settings.killSwitchLockLaunch')}>
+			<ToggleSwitch
+				mode="checkbox"
+				disabled={locked}
+				ariaLabel={t('settings.killSwitchLockLaunch')}
+				checked={$killSwitch.blockLaunch}
+				onchange={(value) =>
+					void saveKillSwitch($killSwitch.enabled, paths, {
+						blockLaunch: value,
+					})}
+			/>
+		</SettingRow>
+		<SettingRow label={t('settings.killSwitchGeoCheck')}>
+			<ToggleSwitch
+				mode="checkbox"
+				disabled={locked}
+				ariaLabel={t('settings.killSwitchGeoCheck')}
+				checked={$killSwitch.geoCheck}
+				onchange={(value) =>
+					void saveKillSwitch($killSwitch.enabled, paths, {
+						geoCheck: value,
+					})}
+			/>
+		</SettingRow>
+		{#if $killSwitch.geoCheck}
+			<div class="ks-countries">
+				<label class="ks-countries-label" for="ks-countries-input">
+					{t('settings.killSwitchBlockedCountries')}
+				</label>
+				<input
+					id="ks-countries-input"
+					class="ks-countries-input"
+					type="text"
+					disabled={locked}
+					placeholder={t('settings.killSwitchBlockedCountriesPlaceholder')}
+					bind:value={countriesDraft}
+					onblur={saveCountries}
+					onkeydown={(event) => {
+						if (event.key === 'Enter') {
+							event.currentTarget.blur();
+						}
+					}}
+				/>
+			</div>
+		{/if}
+	</div>
+	<SettingHint text={t('settings.killSwitchProtectionHint')} />
 </section>
 
 <section class="settings-section">
@@ -215,12 +333,82 @@
 		/>
 	</div>
 {/if}
+{#if canEmergencyUnlock && !$killSwitchBusy}
+	<section class="settings-section">
+		<div class="settings-group">
+			<SettingRow
+				label={t('settings.killSwitchEmergencyUnlock')}
+				showChevron
+				onclick={() => void emergencyUnlockKillSwitch()}
+			/>
+		</div>
+		<SettingHint text={t('settings.killSwitchEmergencyUnlockHint')} />
+	</section>
+{/if}
 {#if $nativeSettings.networkMode === 'proxy'}
 	<SettingHint text={t('settings.killSwitchProxyHint')} />
 {/if}
 <SettingHint text={t('settings.killSwitchAdmin')} />
 
 <style>
+	.ks-status {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 10px 14px;
+		margin-top: 8px;
+		border-radius: 12px;
+		font-family: var(--font-family-base);
+		font-size: 13px;
+		color: rgba(255, 255, 255, 0.85);
+		background: rgba(255, 255, 255, 0.06);
+	}
+	.ks-dot {
+		width: 8px;
+		height: 8px;
+		border-radius: 50%;
+		flex: 0 0 8px;
+		background: rgba(255, 255, 255, 0.4);
+	}
+	.ks-status-allowed .ks-dot {
+		background: #4ade80;
+	}
+	.ks-status-checking .ks-dot {
+		background: #fbbf24;
+	}
+	.ks-status-blocked .ks-dot {
+		background: #f87171;
+	}
+	.ks-countries {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+		min-height: 48px;
+		padding: 8px 0;
+	}
+	.ks-countries-label {
+		font-family: var(--font-family-base);
+		font-size: 14px;
+		color: #fff;
+		letter-spacing: -0.02em;
+	}
+	.ks-countries-input {
+		width: 150px;
+		padding: 6px 10px;
+		border-radius: 8px;
+		border: 1px solid rgba(255, 255, 255, 0.12);
+		background: rgba(255, 255, 255, 0.05);
+		color: #fff;
+		font-family: var(--font-family-base);
+		font-size: 13px;
+		text-align: right;
+		text-transform: uppercase;
+		outline: none;
+	}
+	.ks-countries-input:focus {
+		border-color: rgba(255, 255, 255, 0.35);
+	}
 	.ks-app {
 		display: flex;
 		align-items: center;

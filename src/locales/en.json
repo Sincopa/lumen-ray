@@ -236,7 +236,20 @@
 		"killSwitchStartedBy": "Started by {name}",
 		"killSwitchSuggestionAdd": "Add {name}",
 		"killSwitchSuggestionDismiss": "Hide {name}",
-		"killSwitchSuggestedHint": "These programs go online directly. Windows blocks a program for everyone who runs it, so one you add stays offline without the VPN whichever program starts it."
+		"killSwitchSuggestedHint": "These programs go online directly. Windows blocks a program for everyone who runs it, so one you add stays offline without the VPN whichever program starts it.",
+		"killSwitchProtection": "Protection without VPN",
+		"killSwitchFreeze": "Freeze running processes",
+		"killSwitchLockLaunch": "Block launching",
+		"killSwitchGeoCheck": "Verify exit country",
+		"killSwitchBlockedCountries": "Blocked countries",
+		"killSwitchBlockedCountriesPlaceholder": "RU, CN, BY, IR",
+		"killSwitchProtectionHint": "While the VPN is off, checking, or exiting from a blocked country, listed apps are frozen and cannot launch. When a valid VPN returns, everything unfreezes automatically.",
+		"killSwitchStatusAllowed": "VPN active ({country}) — apps unlocked",
+		"killSwitchStatusAllowedNoGeo": "VPN active — apps unlocked",
+		"killSwitchStatusChecking": "Checking exit country — apps locked",
+		"killSwitchStatusBlocked": "Blocked · frozen: {frozen}, launch locked: {locked}",
+		"killSwitchEmergencyUnlock": "Emergency unlock",
+		"killSwitchEmergencyUnlockHint": "Immediately removes launch locks, resumes all frozen processes, clears network filters, and turns the kill switch off."
 	},
 	"demo": {
 		"notice": "Demo mode · traffic is not protected",

@@ -236,7 +236,20 @@
 		"killSwitchStartedBy": "Запущена программой {name}",
 		"killSwitchSuggestionAdd": "Добавить {name}",
 		"killSwitchSuggestionDismiss": "Скрыть {name}",
-		"killSwitchSuggestedHint": "Эти программы выходят в интернет напрямую. Windows блокирует программу целиком, поэтому добавленная останется без интернета без VPN, кто бы её ни запустил."
+		"killSwitchSuggestedHint": "Эти программы выходят в интернет напрямую. Windows блокирует программу целиком, поэтому добавленная останется без интернета без VPN, кто бы её ни запустил.",
+		"killSwitchProtection": "Защита без VPN",
+		"killSwitchFreeze": "Замораживать процессы",
+		"killSwitchLockLaunch": "Запрещать запуск",
+		"killSwitchGeoCheck": "Проверять страну выхода",
+		"killSwitchBlockedCountries": "Запрещённые страны",
+		"killSwitchBlockedCountriesPlaceholder": "RU, CN, BY, IR",
+		"killSwitchProtectionHint": "Пока VPN выключен, проверяется или выходит из запрещённой страны, процессы программ из списка замораживаются, а их запуск запрещается. При возврате VPN всё размораживается само.",
+		"killSwitchStatusAllowed": "VPN активен ({country}) — программы разблокированы",
+		"killSwitchStatusAllowedNoGeo": "VPN активен — программы разблокированы",
+		"killSwitchStatusChecking": "Проверка страны выхода — программы заблокированы",
+		"killSwitchStatusBlocked": "Заблокировано · заморожено: {frozen}, запрет запуска: {locked}",
+		"killSwitchEmergencyUnlock": "Аварийная разблокировка",
+		"killSwitchEmergencyUnlockHint": "Сразу снимает запрет запуска, размораживает все процессы, удаляет сетевые фильтры и выключает kill switch."
 	},
 	"demo": {
 		"notice": "Демо-режим · трафик не защищён",

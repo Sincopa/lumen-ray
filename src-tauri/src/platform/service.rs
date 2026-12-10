@@ -63,13 +63,14 @@ use windows_sys::Win32::{
             QueryServiceStatus, RegisterServiceCtrlHandlerExW, SetServiceObjectSecurity,
             SetServiceStatus, StartServiceCtrlDispatcherW, StartServiceW, QUERY_SERVICE_CONFIGW,
             SC_ACTION, SC_ACTION_RESTART, SC_HANDLE, SC_MANAGER_ALL_ACCESS, SC_MANAGER_CONNECT,
-            SERVICE_ACCEPT_SHUTDOWN, SERVICE_ACCEPT_STOP, SERVICE_ALL_ACCESS,
-            SERVICE_CONFIG_DESCRIPTION, SERVICE_CONFIG_FAILURE_ACTIONS,
+            SERVICE_ACCEPT_SHUTDOWN, SERVICE_ACCEPT_STOP, SERVICE_ALL_ACCESS, SERVICE_AUTO_START,
+            SERVICE_CHANGE_CONFIG, SERVICE_CONFIG_DESCRIPTION, SERVICE_CONFIG_FAILURE_ACTIONS,
             SERVICE_CONTROL_INTERROGATE, SERVICE_CONTROL_SHUTDOWN, SERVICE_CONTROL_STOP,
             SERVICE_DEMAND_START, SERVICE_DESCRIPTIONW, SERVICE_ERROR_NORMAL,
-            SERVICE_FAILURE_ACTIONSW, SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS, SERVICE_RUNNING,
-            SERVICE_START, SERVICE_START_PENDING, SERVICE_STATUS, SERVICE_STOPPED,
-            SERVICE_STOP_PENDING, SERVICE_TABLE_ENTRYW, SERVICE_WIN32_OWN_PROCESS,
+            SERVICE_FAILURE_ACTIONSW, SERVICE_NO_CHANGE, SERVICE_QUERY_CONFIG,
+            SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_START, SERVICE_START_PENDING,
+            SERVICE_STATUS, SERVICE_STOPPED, SERVICE_STOP_PENDING, SERVICE_TABLE_ENTRYW,
+            SERVICE_WIN32_OWN_PROCESS,
         },
         Threading::{
             GetExitCodeProcess, OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject,
@@ -92,8 +93,8 @@ const BINARY: &str = "lumen-tunnel-service.exe";
 const PIPE: &str = r"\\.\pipe\lumen-tunnel-service";
 /// "LUMN" and the hello layout; a client with another layout is another build.
 const MAGIC: u32 = 0x4C55_4D4E;
-/// 2: the hello ends with the kind of request.
-const PROTOCOL: u32 = 2;
+/// 3: kill switch IPC includes guard options, live status, and emergency unlock.
+const PROTOCOL: u32 = 3;
 /// A tunnel session (`helper::serve_session`).
 pub const KIND_TUNNEL: u8 = 0;
 /// A kill switch change (`kill_switch::serve`). It does not wait for the
@@ -377,6 +378,7 @@ async fn serve(mut stop: watch::Receiver<bool>) {
     let Ok(mut server) = create_pipe(true) else {
         return;
     };
+    let watchdog = tokio::spawn(super::kill_switch_guard::run_watchdog(stop.clone()));
     loop {
         tokio::select! {
             connected = server.connect() => {
@@ -405,17 +407,59 @@ async fn serve(mut stop: watch::Receiver<bool>) {
             _ = stop.wait_for(|stopping| *stopping) => break,
             _ = tokio::time::sleep(Duration::from_secs(30)) => {
                 let idle = shared.last.lock().is_ok_and(|last| last.elapsed() >= IDLE_EXIT);
-                if shared.active.load(Ordering::SeqCst) == 0 && idle {
+                if shared.active.load(Ordering::SeqCst) == 0
+                    && idle
+                    && !super::kill_switch_guard::is_active()
+                {
                     break;
                 }
             }
         }
     }
     drop(server);
+    let _ = tokio::time::timeout(Duration::from_secs(5), watchdog).await;
     // Sessions see the same stop signal and take their routes down first.
     let deadline = Instant::now() + Duration::from_secs(12);
     while shared.active.load(Ordering::SeqCst) > 0 && Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// Switch LumenTunnel between automatic start (when the kill switch guard needs
+/// to monitor processes after boot) and demand start.
+pub(super) fn set_auto_start(auto: bool) {
+    let start_type = if auto {
+        SERVICE_AUTO_START
+    } else {
+        SERVICE_DEMAND_START
+    };
+    unsafe {
+        let Ok(manager) = ServiceHandle::new(OpenSCManagerW(
+            std::ptr::null(),
+            std::ptr::null(),
+            SC_MANAGER_CONNECT,
+        )) else {
+            return;
+        };
+        let name = wide(NAME);
+        let Ok(service) =
+            ServiceHandle::new(OpenServiceW(manager.0, name.as_ptr(), SERVICE_CHANGE_CONFIG))
+        else {
+            return;
+        };
+        let _ = ChangeServiceConfigW(
+            service.0,
+            SERVICE_NO_CHANGE,
+            start_type,
+            SERVICE_NO_CHANGE,
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null(),
+        );
     }
 }
 
@@ -901,6 +945,7 @@ pub fn install() -> i32 {
 /// `--lumen-uninstall-service`, run elevated by the uninstaller. It also
 /// removes the kill switch filters, which only the service installs.
 pub fn uninstall() -> i32 {
+    super::kill_switch_guard::emergency_unlock();
     if super::kill_switch::clear().is_err() {
         log::warn!("Kill switch filters could not be removed");
     }

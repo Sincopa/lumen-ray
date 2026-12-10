@@ -63,7 +63,7 @@ pub fn run_helper_if_requested() -> bool {
         }
         Some("--lumen-install-service") => std::process::exit(platform::service::install()),
         Some("--lumen-uninstall-service") => std::process::exit(platform::service::uninstall()),
-        Some("--lumen-clear-kill-switch") => {
+        Some("--lumen-clear-kill-switch") | Some("--lumen-unlock-kill-switch") => {
             std::process::exit(platform::kill_switch::clear_through_service())
         }
         // The service copy in Program Files is not a Lumen installation.
@@ -216,6 +216,7 @@ pub fn run() {
             commands::kill_switch::set_kill_switch,
             commands::kill_switch::get_kill_switch_status,
             commands::kill_switch::dismiss_kill_switch_suggestion,
+            commands::kill_switch::emergency_unlock_kill_switch,
             commands::updates::check_core_update,
             commands::updates::install_core_update,
             commands::updates::check_application_update,
