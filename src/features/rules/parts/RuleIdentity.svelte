@@ -13,6 +13,7 @@
 		matcher: RuleMatcher;
 		serverName: string;
 		ruleIcon: string | null;
+		subscriptionName?: string;
 		/** A rule inside an opened group: text only, no icon. */
 		nested?: boolean;
 		onEdit: () => void;
@@ -22,6 +23,7 @@
 		matcher,
 		serverName,
 		ruleIcon,
+		subscriptionName,
 		nested = false,
 		onEdit,
 	}: Props = $props();
@@ -42,7 +44,7 @@
 </script>
 
 <div class="rule-left">
-	{#if !nested}
+	{#if !nested && matcher !== 'domain'}
 		<div class="app-icon-wrapper" class:domain-icon={!ruleIcon}>
 			{#if ruleIcon}
 				<img class="app-icon" src={ruleIcon} alt="" />
@@ -53,6 +55,7 @@
 	{/if}
 	<button
 		class="rule-text"
+		class:inline-name={matcher === 'domain' || nested}
 		onclick={onEdit}
 		aria-label={t('rules.edit', { name: rule.name })}
 	>
@@ -61,15 +64,17 @@
 				? t('rules.everythingElse') || 'Всё остальное'
 				: formatRuleDisplayName(rule.name)}
 		</span>
-		<span class="rule-details" class:domain-details={matcher === 'domain'}>
-			{matcher === 'final'
-				? t('rules.finalDetails') || 'MATCH'
-				: isGeo
-					? matcher === 'geosite'
-						? 'GeoSite'
-						: 'GeoIP'
-					: serverName}
-		</span>
+		{#if !nested}<span class="rule-details">
+				{matcher === 'final'
+					? t('rules.finalDetails') || 'MATCH'
+					: isGeo
+						? matcher === 'geosite'
+							? 'GeoSite'
+							: 'GeoIP'
+						: matcher === 'domain'
+							? subscriptionName
+							: serverName}
+			</span>{/if}
 	</button>
 </div>
 
@@ -110,6 +115,7 @@
 	.rule-text {
 		display: flex;
 		flex-direction: column;
+		align-items: flex-start;
 		gap: 2px;
 		min-width: 0;
 		background: none;
@@ -118,6 +124,11 @@
 		text-align: left;
 		justify-content: center;
 		line-height: 14px;
+	}
+	.rule-text.inline-name {
+		flex-direction: row;
+		align-items: center;
+		gap: 6px;
 	}
 	.rule-name {
 		font-size: 14px;
@@ -135,10 +146,7 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-		letter-spacing: 0.5px;
+		letter-spacing: 0;
 		color: #ffffff80;
-	}
-	.domain-details {
-		display: none;
 	}
 </style>

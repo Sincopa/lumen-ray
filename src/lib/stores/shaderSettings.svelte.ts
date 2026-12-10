@@ -64,11 +64,11 @@ class ShaderSettingsManager {
 	// Default idle state is the monochrome preset's active state (#666666 and #e0e0e0) dimmed by 25%
 	idleColorA = $state<string>('#4d4d4d');
 	idleColorB = $state<string>('#a8a8a8');
-	// Default active preset is 'aurora'
-	colorA = $state<string>('#10b981');
-	colorB = $state<string>('#06b6d4');
+	// The approved Shader Lab reference uses monochrome light.
+	colorA = $state<string>('#666666');
+	colorB = $state<string>('#e0e0e0');
 	exposure = $state<number>(1.6);
-	selectedPreset = $state<string>('aurora');
+	selectedPreset = $state<string>('monochrome');
 	/** UI scale, from 0.75 to 1.5. Tauri resizes the window. The browser zooms the page. */
 	uiScale = $state<number>(1.0);
 
@@ -120,13 +120,16 @@ class ShaderSettingsManager {
 					)
 						this.exposure = parsed.exposure;
 
-					// Migrate previous default 'lumen' preset to 'aurora'
+					// Migrate previous default palettes; custom and other presets stay intact.
 					if (
-						parsed.selectedPreset === 'lumen' &&
-						parsed.colorA === '#6841ee' &&
-						parsed.colorB === '#8d68fa'
+						(parsed.selectedPreset === 'lumen' &&
+							parsed.colorA === '#6841ee' &&
+							parsed.colorB === '#8d68fa') ||
+						(parsed.selectedPreset === 'aurora' &&
+							parsed.colorA === '#10b981' &&
+							parsed.colorB === '#06b6d4')
 					) {
-						this.applyPreset('aurora');
+						this.applyPreset('monochrome');
 					} else if (
 						parsed.selectedPreset === 'custom' ||
 						SHADER_PRESETS.some((p) => p.id === parsed.selectedPreset)
@@ -237,7 +240,7 @@ class ShaderSettingsManager {
 		this.enabled = true;
 		this.idleColorA = '#4d4d4d';
 		this.idleColorB = '#a8a8a8';
-		this.applyPreset('aurora');
+		this.applyPreset('monochrome');
 		this.exposure = 1.6;
 		this.uiScale = 1.0;
 		this.persist();

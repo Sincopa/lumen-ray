@@ -150,10 +150,11 @@ pub fn domain_rule_covers(value: &str, host: &str) -> bool {
     if let Some(exact) = value.strip_prefix("full:") {
         return host == exact;
     }
-    let domain = value.strip_prefix("domain:").unwrap_or(&value);
-    let domain = domain.strip_prefix("*.").unwrap_or(domain);
-    let domain = domain.trim_end_matches('/');
-    if domain.is_empty() || domain.contains('/') || domain.parse::<std::net::IpAddr>().is_ok() {
+    let Ok(normalized) = crate::xray::config::domain_rule(&value) else {
+        return false;
+    };
+    let domain = normalized.trim_start_matches("domain:");
+    if domain.parse::<std::net::IpAddr>().is_ok() {
         return false;
     }
     host == domain
@@ -372,8 +373,8 @@ pub struct Candidate {
     pub path: Path,
 }
 
-/// Which sites were seen and checked. Sites are keyed by their rule value, so
-/// one check covers every shard of a CDN.
+/// Probe results belong to a host. A working front page says nothing about an
+/// API or login subdomain; saved rules still cover the whole registrable site.
 #[derive(Default)]
 pub struct Tracker {
     probes: HashSet<u64>,
@@ -418,7 +419,8 @@ impl Tracker {
                     Some("block" | "dns") => return None,
                     _ => Path::Vpn,
                 };
-                let site = site_rule(&host)?;
+                site_rule(&host)?;
+                let site = host.clone();
                 if self.sessions.len() >= MAX_TRACKED {
                     self.sessions.clear();
                 }
@@ -436,7 +438,8 @@ impl Tracker {
             }
             CoreEvent::Failed { session } => {
                 let (host, path) = self.sessions.remove(&session)?;
-                let site = site_rule(&host)?;
+                site_rule(&host)?;
+                let site = host.clone();
                 if skip(&host) {
                     return None;
                 }
@@ -462,9 +465,9 @@ impl Tracker {
     /// Record the result of a check of `host`: `worked` is false when neither
     /// path opened it.
     pub fn finished(&mut self, host: &str, now: Instant, worked: bool) {
-        if let Some(site) = site_rule(host) {
+        if eligible(host) {
             self.sites
-                .insert(site, SiteState::Checked { at: now, worked });
+                .insert(host.to_owned(), SiteState::Checked { at: now, worked });
         }
     }
 }
@@ -1076,6 +1079,10 @@ mod tests {
         assert!(domain_rule_covers("keyword:tube", "youtube.com"));
         assert!(!domain_rule_covers("203.0.113.0/24", "example.com"));
         assert!(domain_rule_covers("Example.COM", "a.example.com"));
+        assert!(domain_rule_covers(
+            "https://example.com:443/login",
+            "a.example.com"
+        ));
     }
 
     fn put_varint(out: &mut Vec<u8>, mut value: u64) {
@@ -1258,21 +1265,38 @@ mod tests {
                 path: Path::Direct
             })
         );
-        // Another host of the same site while the check runs.
+        // The same host is deduplicated while a check runs.
         assert_eq!(
-            tracker.observe(route(2, "b.example.com", Some("direct")), now, &never),
+            tracker.observe(route(2, "a.example.com", Some("direct")), now, &never),
             None
         );
         tracker.finished("a.example.com", now, true);
         let later = now + Duration::from_secs(60);
         assert_eq!(
-            tracker.observe(route(3, "c.example.com", Some("direct")), later, &never),
+            tracker.observe(route(3, "a.example.com", Some("direct")), later, &never),
             None
         );
         let tomorrow = now + Duration::from_secs(24 * 3600);
         assert!(tracker
             .observe(route(4, "a.example.com", Some("direct")), tomorrow, &never)
             .is_some());
+    }
+
+    #[test]
+    fn a_working_front_page_does_not_skip_a_broken_login_subdomain() {
+        let mut tracker = Tracker::default();
+        let now = Instant::now();
+        assert!(tracker
+            .observe(route(1, "www.spaceship.com", Some("direct")), now, &never)
+            .is_some());
+        tracker.finished("www.spaceship.com", now, true);
+        assert!(tracker
+            .observe(route(2, "api.spaceship.com", Some("direct")), now, &never)
+            .is_some());
+        assert_eq!(
+            site_rule("api.spaceship.com").as_deref(),
+            Some("spaceship.com")
+        );
     }
 
     #[test]

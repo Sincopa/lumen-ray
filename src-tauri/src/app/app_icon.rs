@@ -2,9 +2,11 @@
 //!
 //! The installed files keep the default (gold) icon: the executable, the
 //! installer, the app bundle and the APK. The choice changes what the running
-//! app shows: the window and taskbar button on Windows and Linux, the Dock on
+//! app shows: the window, taskbar and matching shortcuts on Windows, the Dock on
 //! macOS, and the home screen entry on Android (one activity-alias per icon).
 //! The tray keeps the Lumen face whatever the choice.
+#[cfg(windows)]
+use crate::domain::errors::BackendError;
 use crate::domain::errors::Result;
 
 /// Ids shared with the UI (src/lib/services/appIcon.ts) and the Android plugin.
@@ -35,31 +37,58 @@ pub async fn apply(app: &tauri::AppHandle, icon: &str) -> Result<()> {
         let _ = app;
         crate::platform::android::set_launcher_icon(icon).await
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(windows)]
     {
-        show(app, icon);
-        Ok(())
+        let handle = app.clone();
+        let icon = icon.to_owned();
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        app.run_on_main_thread(move || {
+            let _ = sender.send(show(&handle, &icon));
+        })
+        .map_err(|_| BackendError::new("UNAVAILABLE", "Could not reach the application window"))?;
+        receiver
+            .await
+            .map_err(|_| BackendError::new("UNAVAILABLE", "Application window closed"))?
+    }
+    #[cfg(not(any(windows, target_os = "android")))]
+    {
+        show(app, icon)
     }
 }
 
 /// Puts `icon` on the main window and its taskbar button (Windows) or the
 /// Dock (macOS).
 #[cfg(not(target_os = "android"))]
-pub fn show(app: &tauri::AppHandle, icon: &str) {
+pub fn show(app: &tauri::AppHandle, icon: &str) -> Result<()> {
     #[cfg(windows)]
     {
         use tauri::Manager;
         let Some(window) = app.get_webview_window("main") else {
-            return;
+            return Err(BackendError::new(
+                "UNAVAILABLE",
+                "Application window is missing",
+            ));
         };
-        match decode(artwork(icon)) {
-            Some(image) => {
-                if let Err(error) = window.set_icon(image) {
-                    log::warn!("Could not set the window icon: {error}");
-                }
-            }
-            None => log::warn!("Could not decode the {icon} icon"),
-        }
+        let image = decode(artwork(icon)).ok_or_else(|| {
+            BackendError::new("UNAVAILABLE", "Could not decode the application icon")
+        })?;
+        let hwnd = window.hwnd().map_err(|_| {
+            BackendError::new("UNAVAILABLE", "Could not access the application window")
+        })?;
+        let directory = app
+            .path()
+            .app_data_dir()
+            .map_err(|_| BackendError::new("STORAGE_FAILED", "Could not locate application data"))?
+            .join("icons");
+        crate::platform::app_icon::apply(
+            windows::Win32::Foundation::HWND(hwnd.0),
+            &directory,
+            icon,
+            artwork(icon),
+        )?;
+        window.set_icon(image).map_err(|_| {
+            BackendError::new("UNAVAILABLE", "Windows refused the application icon")
+        })?;
     }
     #[cfg(target_os = "macos")]
     {
@@ -68,6 +97,7 @@ pub fn show(app: &tauri::AppHandle, icon: &str) {
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     let _ = (app, icon);
+    Ok(())
 }
 
 /// The 8-bit RGBA pixels of a bundled PNG (tauri icon writes RGBA).

@@ -4,6 +4,7 @@ import type { VpnConnectionState, VpnConnectionInfo } from '../types/models';
 import { errorCode, withTimeout, type ErrorCode } from './errors';
 
 const pending = ['connecting', 'disconnecting', 'reconnecting'];
+export const ERROR_NOTICE_MS = 20_000;
 
 /** The tunnel is up or on its way up, so a server pick switches it. */
 export function isActive(status: VpnConnectionState) {
@@ -39,6 +40,7 @@ export interface ConnectionSnapshot {
 	info: VpnConnectionInfo | null;
 	busy: boolean;
 	error: ErrorCode | null;
+	errorExpiresAt: number | null;
 	/** The server a pending connection is heading to, shown before it connects. */
 	target: string | null;
 }
@@ -57,6 +59,7 @@ export class ConnectionController {
 		info: null,
 		busy: true,
 		error: null,
+		errorExpiresAt: null,
 		target: null,
 	};
 
@@ -74,17 +77,14 @@ export class ConnectionController {
 		if (!pending.includes(this.current.status)) this.current.target = null;
 		if (patch.error) {
 			if (this.errorTimer) clearTimeout(this.errorTimer);
+			this.current.errorExpiresAt = Date.now() + ERROR_NOTICE_MS;
 			this.errorTimer = setTimeout(() => {
-				// A connection that dropped or failed keeps saying why until the
-				// next attempt: a drop while Lumen was in the background used to
-				// leave only a disconnected screen and no reason.
-				if (this.current.error && this.current.status !== 'error') {
-					this.update({ error: null });
-				}
-			}, 5000);
+				this.update({ error: null });
+			}, ERROR_NOTICE_MS);
 		} else if (patch.error === null && this.errorTimer) {
 			clearTimeout(this.errorTimer);
 			this.errorTimer = undefined;
+			this.current.errorExpiresAt = null;
 		}
 		this.state.set(this.current);
 	}

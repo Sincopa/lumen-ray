@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { screen, screenOut, rise } from '../lib/motion';
+	import { screen, screenOut } from '../lib/motion';
+	import ErrorNotice from '../components/ErrorNotice.svelte';
 	import BackgroundShader from './chrome/BackgroundShader.svelte';
 	import WindowHeader from './chrome/WindowHeader.svelte';
 	import BottomNav from './chrome/BottomNav.svelte';
@@ -73,12 +74,46 @@
 			(typeof selectedSubscription?.daysRemaining === 'number' &&
 				selectedSubscription.daysRemaining <= 0),
 	);
+	const shownError = $derived.by(() => {
+		if (shell.actionError) {
+			const text = shell.actionError;
+			return {
+				text,
+				dismiss: () => {
+					if (shell.actionError === text) shell.actionError = '';
+				},
+			};
+		}
+		if ($persistenceError)
+			return {
+				text: t('errors.storage'),
+				dismiss: () => catalog.persistenceError.set(false),
+			};
+		if ($connectionStore.error) {
+			const code = $connectionStore.error;
+			const expiresAt = $connectionStore.errorExpiresAt;
+			return {
+				text: t('errors.' + code),
+				expiresAt,
+				dismiss: () => {
+					if (
+						$connectionStore.error === code &&
+						$connectionStore.errorExpiresAt === expiresAt
+					)
+						connection.dismissError();
+				},
+			};
+		}
+		return null;
+	});
 </script>
 
 <main class="app-viewport">
 	<!-- Native WebGL2 Background Fluid Light Shader -->
 	<BackgroundShader
 		active={connectionState === 'connected'}
+		suspended={!shell.brightnessOpen &&
+			(shell.currentTab !== 'home' || shell.importing || !hasSubscriptions)}
 		onBackdropTone={(tone) => (backdropTone = tone)}
 	/>
 
@@ -96,6 +131,7 @@
 	<div
 		class="app-ui design-screen"
 		class:brightness-hidden={shell.brightnessOpen}
+		class:settings-open={shell.currentTab === 'settings'}
 		class:dim-backdrop={shell.currentTab !== 'home' ||
 			!hasSubscriptions ||
 			shell.importing}
@@ -122,14 +158,6 @@
 		/>
 
 		<p class="demo-notice sr-only">{runtime.isTauri ? '' : t('demo.notice')}</p>
-
-		{#if $persistenceError}
-			<p role="alert" transition:rise>{t('errors.storage')}</p>
-		{/if}
-
-		{#if shell.actionError}
-			<p role="alert" transition:rise>{shell.actionError}</p>
-		{/if}
 
 		<!-- The views stack in one fixed box: a tab change never moves the box,
 		     so the leaving screen stays exactly where it was (the face does not
@@ -190,7 +218,6 @@
 									updateVersion={$applicationUpdateState.version}
 									updating={$applicationUpdateState.status === 'downloading'}
 									updateProgress={$applicationUpdateState.progress}
-									onDismissError={() => connection.dismissError()}
 									onInstallUpdate={() => void applicationUpdate.install()}
 									{subscriptionExpired}
 								/>
@@ -224,6 +251,13 @@
 						{/if}
 					</div>
 				{/key}
+			{/if}
+			{#if shownError}
+				<ErrorNotice
+					text={shownError.text}
+					expiresAt={shownError.expiresAt}
+					onDismiss={shownError.dismiss}
+				/>
 			{/if}
 		</div>
 
@@ -328,8 +362,21 @@
 	}
 	/* Figma: #020202 under a 2% white veil. */
 	.app-ui.design-screen::before {
-		background: rgba(7, 7, 7, 0.95);
+		background: #070707;
 		backdrop-filter: none;
+	}
+	/* Opaque window header; the settings scroller continues the gradient below it. */
+	.app-ui.settings-open::after {
+		content: '';
+		position: absolute;
+		inset: 0 0 auto;
+		height: 72px;
+		z-index: 15;
+		pointer-events: none;
+		background: #070707;
+	}
+	.app-ui.settings-open > :global(.window-header) {
+		z-index: 30;
 	}
 
 	/* The brightness screen keeps the window header; everything else hides. */

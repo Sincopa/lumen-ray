@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ErrorNotice from '../../components/ErrorNotice.svelte';
 	import { catalog } from '../../lib/services';
 	import { errorCode } from '../../lib/services/errors';
 	import { t } from '../../lib/i18n';
@@ -100,7 +101,7 @@
 			}}
 		/>
 		{#if error}
-			<p class="error-msg" role="alert">{error}</p>
+			<ErrorNotice text={error} onDismiss={() => (error = '')} />
 		{/if}
 		<button
 			type="button"
@@ -216,14 +217,5 @@
 		display: flex;
 		flex-direction: column;
 		margin-top: -4px;
-	}
-	/* Provider errors are red text under the field. */
-	.error-msg {
-		margin: -6px 0 0;
-		padding: 0 8px;
-		color: #ff6c67;
-		font-size: 12px;
-		line-height: 15.6px;
-		letter-spacing: -0.2px;
 	}
 </style>

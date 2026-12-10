@@ -3,6 +3,8 @@
 pub mod activity;
 #[cfg(target_os = "android")]
 pub mod android;
+#[cfg(windows)]
+pub mod app_icon;
 #[cfg(target_os = "macos")]
 #[path = "macos/autostart.rs"]
 pub mod autostart;

@@ -1,17 +1,11 @@
 <script lang="ts">
+	import ErrorNotice from '../../components/ErrorNotice.svelte';
 	import { onDestroy } from 'svelte';
 	import { get } from 'svelte/store';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { createDeferredTask } from '../../lib/utils/deferredTask';
 	import { flip } from 'svelte/animate';
-	import {
-		reveal,
-		rise,
-		pop,
-		swap,
-		easeOut,
-		morphGrow,
-	} from '../../lib/motion';
+	import { reveal, pop, swap, easeOut, morphGrow } from '../../lib/motion';
 	import { catalog, connection } from '../../lib/services';
 	import { errorCode } from '../../lib/services/errors';
 	import { canSwitch, isActive } from '../../lib/services/connection';
@@ -212,7 +206,7 @@
 	bind:this={viewEl}
 	aria-label={t('subscriptions.title')}
 >
-	{#if error}<p role="alert" transition:rise>{error}</p>{/if}
+	{#if error}<ErrorNotice text={error} onDismiss={() => (error = '')} />{/if}
 	<div class="cards-list" onscroll={() => (menu = null)}>
 		{#each $catalogStore.subscriptions as sub (sub.id)}
 			{@const active = sub.id === activeSubId}

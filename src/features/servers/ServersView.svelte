@@ -1,7 +1,9 @@
 <script lang="ts">
+	import ErrorNotice from '../../components/ErrorNotice.svelte';
 	import { onDestroy, tick } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { fade } from 'svelte/transition';
-	import { pop, rise } from '../../lib/motion';
+	import { pop } from '../../lib/motion';
 	import CountryFlag from '../../components/CountryFlag.svelte';
 	import IconButton from '../../components/IconButton.svelte';
 	import StatusDot from '../../components/StatusDot.svelte';
@@ -12,7 +14,7 @@
 	import { serverDisplayName } from '../../lib/utils/serverDisplayName';
 	import type { Server } from '../../lib/services/catalog';
 	import reloadIcon from '../../assets/icons/reload.svg';
-	import moreIcon from '../../assets/icons/more.svg';
+	import ServerLayoutIcon from './parts/ServerLayoutIcon.svelte';
 	import spinnerIcon from '../../assets/icons/spinner.svg';
 	import tunIcon from '../../assets/icons/mode-tun.svg';
 	import blockIcon from '../../assets/icons/close.svg';
@@ -31,38 +33,67 @@
 		}
 	}
 	let grid = $state(loadGrid());
-	let morphing = $state(false);
-	function toggleLayout() {
-		const apply = () => {
-			grid = !grid;
-			try {
-				localStorage.setItem(layoutKey, grid ? 'grid' : 'list');
-			} catch {
-				/* Storage refused; the choice lasts for this session. */
-			}
-		};
-		// The browser morphs each named card from its old box to its new one.
-		const doc = document as Document & {
-			startViewTransition?: (update: () => Promise<void>) => {
-				finished: Promise<void>;
-			};
-		};
-		if (
-			!doc.startViewTransition ||
-			matchMedia('(prefers-reduced-motion: reduce)').matches
-		) {
-			apply();
-			return;
+	let listElement: HTMLDivElement;
+	const layoutAnimations = new SvelteSet<Animation>();
+	let layoutRevision = 0;
+	onDestroy(() => {
+		for (const animation of layoutAnimations) animation.cancel();
+	});
+
+	async function toggleLayout() {
+		if (!listElement) return;
+		const revision = ++layoutRevision;
+		const bounds = listElement.getBoundingClientRect();
+		const cards = [
+			...listElement.querySelectorAll<HTMLButtonElement>('[data-server-id]'),
+		];
+		const before = new Map(
+			cards.map((card) => [card, card.getBoundingClientRect()]),
+		);
+		// Capture the currently displayed boxes before cancelling a prior morph.
+		// A quick reversal continues from those boxes instead of jumping to its end.
+		for (const animation of layoutAnimations) animation.cancel();
+		layoutAnimations.clear();
+		const anchor = cards.find((card) => before.get(card)!.bottom > bounds.top);
+		const anchorOffset = anchor ? before.get(anchor)!.top - bounds.top : 0;
+		grid = !grid;
+		try {
+			localStorage.setItem(layoutKey, grid ? 'grid' : 'list');
+		} catch {
+			/* Session only. */
 		}
-		morphing = true;
-		void tick().then(() => {
-			const transition = doc.startViewTransition!(async () => {
-				apply();
-				await tick();
-			});
-			void transition.finished.finally(() => (morphing = false));
-		});
+		await tick();
+		if (revision !== layoutRevision || !listElement.isConnected) return;
+		// Keep the first visible server in place, including the partly clipped row.
+		if (anchor)
+			listElement.scrollTop +=
+				anchor.getBoundingClientRect().top - bounds.top - anchorOffset;
+		if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+		for (const card of cards) {
+			const from = before.get(card)!;
+			const to = card.getBoundingClientRect();
+			if (
+				(from.bottom < bounds.top || from.top > bounds.bottom) &&
+				(to.bottom < bounds.top || to.top > bounds.bottom)
+			)
+				continue;
+			// Local transforms stay inside the scroller's clipping and stacking context.
+			const animation = card.animate(
+				[
+					{
+						transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})`,
+					},
+					{ transform: 'translate(0, 0) scale(1, 1)' },
+				],
+				{ duration: 280, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' },
+			);
+			layoutAnimations.add(animation);
+			void animation.finished
+				.catch(() => {})
+				.finally(() => layoutAnimations.delete(animation));
+		}
 	}
+
 	let {
 		selectedId = '',
 		disabled = false,
@@ -206,17 +237,21 @@
 	/>
 	<IconButton
 		design
-		icon={moreIcon}
 		ariaLabel={t(grid ? 'servers.showList' : 'servers.showGrid')}
-		active={grid}
 		onclick={toggleLayout}
-	/>
+	>
+		<ServerLayoutIcon {grid} />
+	</IconButton>
 {/snippet}
 
 <section class="servers-view" class:compact aria-label={t('servers.title')}>
-	{#if error}<p role="alert" transition:rise>{error}</p>{/if}
+	{#if error}<ErrorNotice text={error} onDismiss={() => (error = '')} />{/if}
 
-	<div class="servers-list" class:grid={grid && !compact}>
+	<div
+		class="servers-list"
+		class:grid={grid && !compact}
+		bind:this={listElement}
+	>
 		{#if compact}
 			<!-- Special Option 1: Active Subscription (Current selected server in this subscription) -->
 			<button
@@ -295,10 +330,10 @@
 			</button>
 		{/if}
 
-		{#each filtered as server, index (server.id)}
+		{#each filtered as server (server.id)}
 			<button
 				class="server-row"
-				style:view-transition-name={morphing ? `server-card-${index}` : null}
+				data-server-id={server.id}
 				class:active-server={server.id === selectedId}
 				{disabled}
 				aria-pressed={server.id === selectedId}
@@ -399,6 +434,9 @@
 	}
 	.servers-list {
 		overflow-y: auto;
+		overflow-x: hidden;
+		isolation: isolate;
+		overflow-anchor: none;
 		min-height: 0;
 		flex: 1;
 		padding-bottom: 96px;
@@ -415,6 +453,7 @@
 		padding-top: 16px;
 	}
 	.server-row {
+		transform-origin: top left;
 		width: 100%;
 		min-height: var(--design-row-height);
 		height: var(--design-row-height);
@@ -528,27 +567,6 @@
 		.grid .server-row:hover:not(.active-server) {
 			background-color: #ffffff0a;
 		}
-	}
-	/* The cards morph on the default spring; their contents cross-fade without
-	   stretching, clipped to the moving box. */
-	:global(::view-transition-group(*)) {
-		animation-duration: 520ms;
-		animation-timing-function: var(--ease-morph);
-	}
-	:global(::view-transition-image-pair(*)) {
-		overflow: clip;
-	}
-	:global(::view-transition-old(*)),
-	:global(::view-transition-new(*)) {
-		width: auto;
-		height: auto;
-		object-fit: none;
-		object-position: left top;
-		animation-duration: 280ms;
-		animation-timing-function: ease;
-	}
-	:global(::view-transition-group(root)) {
-		animation-duration: 280ms;
 	}
 	:global(.servers-refresh.refreshing .btn-icon) {
 		animation: ping-spin 900ms linear infinite;

@@ -18,6 +18,17 @@
 .settings-view::-webkit-scrollbar {
 	display: none;
 }
+.settings-view::before {
+	content: '';
+	position: sticky;
+	top: 0;
+	z-index: 4;
+	flex-shrink: 0;
+	height: 110px;
+	margin-bottom: -110px;
+	pointer-events: none;
+	background: linear-gradient(#070707 40px, #07070700 110px);
+}
 .settings-view .settings-page {
 	display: flex;
 	flex-direction: column;
@@ -27,7 +38,9 @@
 
 /* Back button with the page title centred on the window. */
 .settings-view .page-header {
-	position: relative;
+	position: sticky;
+	top: 5px;
+	z-index: 5;
 	display: flex;
 	align-items: center;
 	justify-content: center;

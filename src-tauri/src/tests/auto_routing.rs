@@ -122,6 +122,57 @@ fn automatic_rules_follow_manual_rules_and_precede_presets() {
     );
 }
 
+#[test]
+fn web_verification_follows_the_vpn_and_keeps_manual_overrides() {
+    let node = uri::parse(super::VLESS, "sub").unwrap();
+    let mut site = rule("spaceship", "spaceship", "subscription", Some(PRESET));
+    site.matcher = RuleMatcher::Geosite;
+    let mut repo = Repository {
+        nodes: vec![node.clone()],
+        routing_mode: "rules".into(),
+        rules: vec![site],
+        ..Default::default()
+    };
+    let rules = routing_rules(&repo, &node.id);
+    let challenge = position(&rules, "domain:challenges.cloudflare.com")
+        .expect("shared verification dependency");
+    assert_eq!(rules[challenge]["outboundTag"], "proxy");
+    repo.rules.push(rule(
+        "override",
+        "challenges.cloudflare.com",
+        "direct",
+        None,
+    ));
+    let rules = routing_rules(&repo, &node.id);
+    assert_eq!(
+        rules[position(&rules, "domain:challenges.cloudflare.com").unwrap()]["outboundTag"],
+        "direct"
+    );
+    repo.rules.retain(|rule| rule.server_id == "direct");
+    assert_eq!(
+        routing_rules(&repo, &node.id)
+            .iter()
+            .filter(|r| r["domain"] == serde_json::json!(["domain:challenges.cloudflare.com"]))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn domain_inputs_normalize_urls_prefixes_ports_and_subdomains() {
+    for input in [
+        "spaceship.com",
+        "*.Spaceship.com.",
+        "domain:spaceship.com",
+        "https://spaceship.com/en/domains/",
+        "spaceship.com:443",
+    ] {
+        assert_eq!(config::domain_rule(input).unwrap(), "domain:spaceship.com");
+    }
+    assert!(config::domain_rule("https://user:pass@spaceship.com").is_err());
+    assert!(config::domain_rule("bad host").is_err());
+}
+
 /// The real core accepts the configuration, names the outbound of every
 /// connection at the `info` level, and the direct check inbound leaves directly
 /// even where the VPN would carry the destination.

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import tunIcon from '../../../assets/icons/mode-tun.svg';
+	import directIcon from '../../../assets/icons/route-direct.svg';
 	import blockIcon from '../../../assets/icons/close.svg';
 	import type {
 		Rule,
@@ -53,7 +54,7 @@
 	>
 		{#if isDirect}
 			<span class="flag-sm">
-				<img src={tunIcon} alt="" width="24" height="24" />
+				<img src={directIcon} alt="" width="24" height="24" />
 			</span>
 		{:else if isBlock}
 			<span class="flag-sm">
@@ -65,10 +66,7 @@
 			</span>
 		{:else if server}
 			<span class="flag-sm">
-				<CountryFlag
-					countryCode={server.countryCode}
-					size={compact ? 16 : 24}
-				/>
+				<CountryFlag countryCode={server.countryCode} size={24} />
 			</span>
 		{/if}
 		<span class="server-pill-name">
@@ -137,22 +135,22 @@
 		display: block;
 	}
 	.compact {
-		gap: 24px;
+		gap: 12px;
 	}
 	.compact .server-pill {
-		height: 24px;
+		height: 32px;
 		padding: 4px 12px 4px 4px;
 	}
 	.compact .flag-sm,
 	.compact .flag-sm img {
-		width: 16px;
-		height: 16px;
+		width: 24px;
+		height: 24px;
 	}
 	.server-pill-name {
 		font-size: 12px;
 		line-height: 15.6px;
 		font-weight: 400;
-		color: #fff;
+		color: #ffffffbf;
 		white-space: nowrap;
 		max-width: 80px;
 		overflow: hidden;

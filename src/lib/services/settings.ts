@@ -86,6 +86,19 @@ const ready = runtime.isTauri
 export const settingsReady = ready;
 void ready.catch(() => {});
 let writes: Promise<void> = Promise.resolve();
+
+/** Icon picks share the settings queue, so an older settings response cannot
+ * restore the previous icon after the native window has already changed. */
+export function updateAppIcon(icon: string): Promise<void> {
+	const operation = writes.then(async () => {
+		await ready;
+		await invoke('set_app_icon', { icon });
+		saved = { ...saved, appIcon: icon };
+		nativeSettings.update((value) => ({ ...value, appIcon: icon }));
+	});
+	writes = operation.catch(() => {});
+	return operation;
+}
 export async function updateNativeSettings(
 	patch: Partial<Omit<NativeSettings, 'coreVersion'>>,
 ) {

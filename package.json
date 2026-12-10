@@ -13,6 +13,7 @@
 		"build": "vite build",
 		"preview": "vite preview",
 		"check": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json",
+		"test:ui": "playwright test",
 		"tauri": "tauri",
 		"tauri:dev": "tauri dev",
 		"tauri:build": "powershell -NoProfile -ExecutionPolicy Bypass -File src-tauri/build/build-release.ps1 -Mode Installer",

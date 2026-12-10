@@ -1,6 +1,46 @@
 use super::*;
 
 #[test]
+#[ignore = "Requires an explicit local repository and public site; uses an isolated core without changing user data or routes"]
+fn private_site_routing_check() {
+    let source = std::env::var_os("LUMEN_SITE_TEST_REPOSITORY").expect("Set repository directory");
+    let site = std::env::var("LUMEN_SITE_TEST_URL").expect("Set public site URL");
+    let saved = RepositoryStore::new(std::path::Path::new(&source))
+        .unwrap()
+        .load()
+        .unwrap();
+    let selected = saved
+        .selected_server_id
+        .clone()
+        .expect("Select a server first");
+    let resources = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("runtime");
+    let isolated = tempfile::tempdir().unwrap();
+    let core = bundle::prepare(&resources, isolated.path()).unwrap();
+    for mode in ["rules", "global"] {
+        let mut repo = saved.clone();
+        repo.routing_mode = mode.into();
+        let mut value =
+            serde_json::to_value(config::build(&repo, &selected, 19876, 19877, false).unwrap())
+                .unwrap();
+        value["log"]["loglevel"] = serde_json::json!("info");
+        let path = isolated.path().join("private-config.json");
+        std::fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+        let status = std::process::Command::new("node")
+            .arg(resources.join("../build/site-routing-check.mjs"))
+            .args([
+                core.as_os_str(),
+                crate::xray::geo::assets_for_core(&core).as_os_str(),
+                path.as_os_str(),
+                mode.as_ref(),
+                site.as_ref(),
+            ])
+            .status()
+            .unwrap();
+        assert!(status.success(), "Site routing check failed");
+    }
+}
+
+#[test]
 #[ignore = "Requires an explicit local DPAPI repository directory and a browser; never modifies user data"]
 fn private_geo_video_check() {
     let source = std::env::var_os("LUMEN_GEO_TEST_REPOSITORY").expect("Set repository directory");

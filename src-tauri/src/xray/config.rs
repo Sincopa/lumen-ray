@@ -599,6 +599,7 @@ pub fn build(
     let mut nodes = None;
     let mut outbound_tags: Option<std::collections::HashSet<String>> = None;
     let mut catch_all: Option<String> = None;
+    let mut web_verification: Option<Value> = None;
     for rule in crate::services::catalog_service::ordered_rules(&repo.rules) {
         let target = if ["direct", "block"].contains(&rule.server_id.as_str()) {
             rule.server_id.clone()
@@ -711,7 +712,26 @@ pub fn build(
                 continue;
             }
         }
+        // A protected page and its Cloudflare challenge must use the same exit.
+        // GeoSite service lists do not include this shared dependency. A direct
+        // HTTPS check still gets HTTP 200 from it, so reachability-based automatic
+        // routing cannot discover the IP mismatch. Explicit user rules stay ahead.
+        if web_verification.is_none()
+            && !matches!(target.as_str(), "direct" | "block")
+            && matches!(
+                rule.matcher,
+                crate::storage::repository::RuleMatcher::Domain
+                    | crate::storage::repository::RuleMatcher::Geosite
+            )
+        {
+            web_verification = Some(
+                json!({"type":"field", if is_balancer_target { "balancerTag" } else { "outboundTag" }: target, "domain":["domain:challenges.cloudflare.com"]}),
+            );
+        }
         rules.push(compiled);
+    }
+    if let Some(verification) = web_verification {
+        rules.push(verification);
     }
     let default_target = if repo.routing_mode == "rules" {
         catch_all.unwrap_or_else(|| "direct".to_string())
@@ -908,24 +928,29 @@ pub(crate) fn process_names(value: &str) -> Vec<String> {
     names
 }
 pub(crate) fn domain_rule(value: &str) -> Result<String> {
-    let value = value.trim_end_matches('/');
+    let value = value.trim().to_lowercase();
+    let value = value.strip_prefix("domain:").unwrap_or(&value);
     let value = value.strip_prefix("*.").unwrap_or(value);
-    let value = value.to_lowercase();
-    if value.is_empty() || value.contains(['/', ':', ' ']) {
-        return Ok("domain:localhost".to_string());
+    let url = url::Url::parse(
+        &if value.starts_with("https://") || value.starts_with("http://") {
+            value.to_owned()
+        } else {
+            format!("https://{value}")
+        },
+    )
+    .map_err(|_| BackendError::new("INVALID_RULE", "Invalid domain"))?;
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(BackendError::new(
+            "INVALID_RULE",
+            "A domain cannot contain credentials",
+        ));
     }
-    match url::Host::parse(&value) {
-        Ok(host) => Ok(format!("domain:{host}")),
-        Err(_) => {
-            let cleaned: String = value
-                .chars()
-                .filter(|c| c.is_alphanumeric() || *c == '.' || *c == '-')
-                .collect();
-            if cleaned.is_empty() {
-                Ok("domain:localhost".to_string())
-            } else {
-                Ok(format!("domain:{cleaned}"))
-            }
-        }
+    let host = url
+        .host_str()
+        .ok_or_else(|| BackendError::new("INVALID_RULE", "Missing domain"))?
+        .trim_end_matches('.');
+    if host.is_empty() || host.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(BackendError::new("INVALID_RULE", "Invalid domain"));
     }
+    Ok(format!("domain:{host}"))
 }

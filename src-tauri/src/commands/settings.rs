@@ -122,6 +122,7 @@ pub async fn set_app_icon(
     app: tauri::AppHandle,
     icon: String,
 ) -> Result<()> {
+    let _transaction = state.updates.lock().await;
     if !crate::app::app_icon::is_known(&icon) {
         return Err(BackendError::new("INVALID_CONFIG", "Unknown app icon"));
     }
@@ -129,8 +130,12 @@ pub async fn set_app_icon(
     let _guard = state.mutations.lock().await;
     let mut repo = state.repository.read().await.clone();
     if repo.settings.app_icon != icon {
+        let previous = repo.settings.app_icon.clone();
         repo.settings.app_icon = icon;
-        state.store.save(&repo)?;
+        if let Err(error) = state.store.save(&repo) {
+            let _ = crate::app::app_icon::apply(&app, &previous).await;
+            return Err(error);
+        }
         *state.repository.write().await = repo;
     }
     Ok(())

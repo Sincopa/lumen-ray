@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ErrorNotice from '../../components/ErrorNotice.svelte';
 	import { onDestroy, onMount } from 'svelte';
 	import { runtime } from '../../lib/runtime';
 	import { getProcesses, getRuleIcons } from '../../lib/services/processes';
@@ -9,6 +10,7 @@
 	import type { Rule, Server } from '../../lib/services/catalog';
 	import ConfirmDialog from '../../components/ConfirmDialog.svelte';
 	import IconButton from '../../components/IconButton.svelte';
+	import ToggleSwitch from '../../components/ToggleSwitch.svelte';
 	import RoundCheckbox from '../../components/RoundCheckbox.svelte';
 	import RuleEditorView from './RuleEditorView.svelte';
 	import ProcessPickerView from './ProcessPickerView.svelte';
@@ -71,8 +73,6 @@
 	let showPresets = $state(false);
 	/** Keys of the rule groups the user opened. */
 	let expanded = $state<string[]>([]);
-	/** Set while the server picker edits a whole group. */
-	let selectingGroup = $state<RuleGroup | null>(null);
 	let confirmSwitchToRules = $state(false);
 	let switchReason = $state<'preset' | 'catchAll'>('preset');
 
@@ -287,18 +287,8 @@
 		if (!selectingRule) return;
 		pendingServerId = server.id;
 		try {
-			if (selectingGroup) {
-				await catalog.saveRules(
-					selectingGroup.rules.map((rule) => ({
-						...rule,
-						serverId: server.id,
-					})),
-				);
-			} else {
-				await catalog.saveRule({ ...selectingRule, serverId: server.id });
-			}
+			await catalog.saveRule({ ...selectingRule, serverId: server.id });
 			selectingRule = null;
-			selectingGroup = null;
 			pendingServerId = '';
 			error = '';
 		} catch (e) {
@@ -352,12 +342,6 @@
 		selected = groupSelected(group) ? rest : [...rest, ...ids];
 	}
 
-	function openGroupServerPicker(group: RuleGroup) {
-		selectingGroup = group;
-		selectingRule = groupRow(group);
-		pendingServerId = group.serverId;
-	}
-
 	function confirmServer() {
 		if (!selectingRule || !pendingServerId) return;
 		pickServer({ id: pendingServerId });
@@ -384,7 +368,6 @@
 	}
 
 	function openServerPicker(rule: Rule) {
-		selectingGroup = null;
 		selectingRule = rule;
 		pendingServerId = rule.serverId;
 	}
@@ -498,6 +481,9 @@
 			{rule}
 			{matcher}
 			{nested}
+			subscriptionName={rule.presetId?.startsWith('subscription:')
+				? subscriptionsById.get(rule.presetId.slice(13))?.name
+				: activeSub?.name}
 			serverName={serverLabel(rule, server, ruleSubscription?.name)}
 			ruleIcon={getRuleIcon(rule)}
 			onEdit={() => openRule(rule)}
@@ -624,7 +610,10 @@
 						</button>
 					</div>
 				{/if}
-				{#if error}<p role="alert" transition:rise>{error}</p>{/if}
+				{#if error}<ErrorNotice
+						text={error}
+						onDismiss={() => (error = '')}
+					/>{/if}
 				<div class="rules-list">
 					{#each listItems as item (item.type === 'rule' ? item.rule.id : item.group.key)}
 						<div
@@ -638,16 +627,9 @@
 								{@const group = item.group}
 								{@const open = expandedKeys.has(group.key)}
 								{@const row = groupRow(group)}
-								{@const groupServer = serversById.get(group.serverId)}
-								{@const groupServerName = serverLabel(
-									row,
-									groupServer,
-									subscriptionsById.get(group.serverId)?.name,
-								)}
 								<div class="rule-group" class:open>
 									<article class="rule-row group-head">
 										<RuleGroupIdentity
-											{group}
 											label={row.name}
 											subscriptionName={group.kind === 'auto'
 												? t('rules.groupAutoDetails')
@@ -655,18 +637,20 @@
 											{open}
 											onToggleOpen={() => toggleExpanded(group.key)}
 										/>
-										<RuleServerControls
-											rule={row}
-											matcher="domain"
-											server={groupServer}
-											serverName={groupServerName}
-											isSub={isSubscriptionRule(row)}
-											{selectMode}
-											checked={groupSelected(group)}
-											onPickServer={() => openGroupServerPicker(group)}
-											onToggle={() => toggleGroup(group)}
-											onSelect={() => toggleGroupSelected(group)}
-										/>
+										{#if selectMode}
+											<RoundCheckbox
+												checked={groupSelected(group)}
+												ariaLabel={t('rules.select', { name: row.name })}
+												onclick={() => toggleGroupSelected(group)}
+											/>
+										{:else}
+											<ToggleSwitch
+												checked={groupEnabled(group)}
+												mode="switch"
+												ariaLabel={t('rules.toggle', { name: row.name })}
+												onchange={() => toggleGroup(group)}
+											/>
+										{/if}
 									</article>
 									{#if open}
 										<div
@@ -800,23 +784,18 @@
 		gap: 4px;
 		flex-shrink: 0;
 	}
-	/* A group is a 24px card: 12px padding, 16px between its rows. It is only
-	   filled while open. */
+	/* Figma "правила - новые": 16px padding, a 24px header and 32px rows. */
 	.rule-group {
 		display: flex;
 		flex-direction: column;
 		gap: 0;
-		padding: 12px;
+		padding: 16px;
 		border-radius: 24px;
-		background: transparent;
-		transition: background-color 200ms ease;
-	}
-	.rule-group.open {
 		background: var(--design-panel);
 	}
 	.rule-group .rule-row {
-		height: 32px;
-		min-height: 32px;
+		height: 24px;
+		min-height: 24px;
 		padding: 0;
 		border-radius: 0;
 		background: none;
@@ -829,10 +808,10 @@
 		flex-shrink: 0;
 		margin-top: 16px;
 	}
-	/* Its rules: 24px rows without the icon, 4px in from the head. */
+	/* Nested names sit 4px in from the header; each keeps its own route control. */
 	.rule-group .rule-row.nested {
-		height: 24px;
-		min-height: 24px;
+		height: 32px;
+		min-height: 32px;
 		padding-left: 4px;
 	}
 	.select-all-row {

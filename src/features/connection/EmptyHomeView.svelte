@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ErrorNotice from '../../components/ErrorNotice.svelte';
 	import { tick } from 'svelte';
 	import pasteIcon from '../../assets/icons/copy.svg';
 	import { catalog } from '../../lib/services';
@@ -123,7 +124,7 @@
 	</div>
 
 	{#if error}
-		<p class="import-error" role="alert">{error}</p>
+		<ErrorNotice text={error} onDismiss={() => (error = '')} />
 	{/if}
 </div>
 
@@ -332,16 +333,6 @@
 	/* Until a link is in, the placeholder gets the whole pill, as in the design. */
 	.profile-control:not(.filled) .submit-link {
 		display: none;
-	}
-
-	.import-error {
-		position: absolute;
-		margin-top: 96px;
-		max-width: 280px;
-		color: #ffbcbc;
-		font-size: 12px;
-		line-height: 1.35;
-		text-align: center;
 	}
 
 	@keyframes importing {

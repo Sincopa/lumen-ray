@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ErrorNotice from '../../components/ErrorNotice.svelte';
 	import { getCurrentWindow } from '@tauri-apps/api/window';
 	import { runtime } from '../../lib/runtime';
 	import { isDesktopWindow, isMac } from '../../lib/platform';
@@ -106,7 +107,10 @@
 </header>
 
 {#if failure}
-	<p role="alert">{t('errors.unavailable')}</p>
+	<ErrorNotice
+		text={t('errors.unavailable')}
+		onDismiss={() => (failure = false)}
+	/>
 {/if}
 
 <style>

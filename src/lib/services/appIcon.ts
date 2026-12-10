@@ -1,8 +1,6 @@
-import { invoke } from '@tauri-apps/api/core';
-import { get } from 'svelte/store';
 import { runtime } from '../runtime';
 import { errorCode, type ErrorCode } from './errors';
-import { nativeSettings } from './settings';
+import { nativeSettings, updateAppIcon } from './settings';
 import silver from '../../assets/app-icons/silver.png';
 import gold from '../../assets/app-icons/gold.png';
 import blue from '../../assets/app-icons/blue.png';
@@ -56,13 +54,10 @@ export async function setAppIcon(icon: AppIconId): Promise<ErrorCode | null> {
 		nativeSettings.update((value) => ({ ...value, appIcon: icon }));
 		return null;
 	}
-	const previous = get(nativeSettings).appIcon;
-	nativeSettings.update((value) => ({ ...value, appIcon: icon }));
 	try {
-		await invoke('set_app_icon', { icon });
+		await updateAppIcon(icon);
 		return null;
 	} catch (cause) {
-		nativeSettings.update((value) => ({ ...value, appIcon: previous }));
 		return errorCode(cause);
 	}
 }

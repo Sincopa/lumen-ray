@@ -349,7 +349,9 @@ pub fn run() {
                     .map(|repo| repo.settings.app_icon.clone())
                     .unwrap_or_default();
                 if icon != app::app_icon::DEFAULT && app::app_icon::is_known(&icon) {
-                    app::app_icon::show(app.handle(), &icon);
+                    if let Err(error) = app::app_icon::show(app.handle(), &icon) {
+                        log::warn!("Could not restore the application icon: {}", error.code);
+                    }
                 }
             }
 
