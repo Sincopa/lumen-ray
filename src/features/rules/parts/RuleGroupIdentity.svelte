@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { t } from '../../../lib/i18n';
+	import { tooltip } from '../../../lib/actions/tooltip';
 	import chevronIcon from '../../../assets/icons/chevron-down.svg';
 
 	interface Props {
@@ -29,9 +30,11 @@
 			height="24"
 		/>
 		<span class="rule-name-line">
-			<span class="rule-name">{label}</span>
+			<span class="rule-name" use:tooltip={label}>{label}</span>
 			{#if subscriptionName}
-				<span class="rule-details">{subscriptionName}</span>
+				<span class="rule-details" use:tooltip={subscriptionName}>
+					{subscriptionName}
+				</span>
 			{/if}
 		</span>
 	</button>
@@ -45,7 +48,7 @@
 		min-width: 0;
 		flex: 1;
 	}
-	/* Keep the disclosure visible as the label wraps. */
+	/* Keep the disclosure visible beside truncated labels. */
 	.group-chevron {
 		flex-shrink: 0;
 		transition: transform 200ms var(--ease-out);
@@ -53,13 +56,14 @@
 	.group-chevron.open {
 		transform: rotate(180deg);
 	}
-	/* The secondary label can flow onto its own line in narrow windows. */
+	/* Both labels stay on the same line in narrow windows. */
 	.rule-text {
 		display: flex;
 		align-items: center;
 		gap: 8px;
 		min-width: 0;
 		min-height: 0;
+		width: 100%;
 		background: none;
 		border: 0;
 		padding: 0;
@@ -69,24 +73,27 @@
 	}
 	.rule-name-line {
 		display: flex;
-		flex-wrap: wrap;
 		align-items: center;
 		gap: 6px;
 		min-width: 0;
 	}
+	.rule-name,
+	.rule-details {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
 	.rule-name {
+		flex-shrink: 0;
 		font-size: 14px;
 		line-height: 20px;
 		font-weight: 600;
 		letter-spacing: -0.28px;
-		overflow-wrap: anywhere;
-		white-space: normal;
 	}
 	.rule-details {
 		font-size: 10px;
 		line-height: 14px;
-		overflow-wrap: anywhere;
-		white-space: normal;
 		letter-spacing: 0;
 		color: #ffffff80;
 	}

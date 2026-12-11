@@ -80,7 +80,9 @@
 		<div class="header-row" bind:this={rowEl}>
 			<div class="title-pill" class:header-hidden={searching && !searchClosing}>
 				{#key slots.title}
-					<span class="title-text" in:swap>{slots.title}</span>
+					<span class="title-text" use:tooltip={slots.title} in:swap>
+						{slots.title}
+					</span>
 				{/key}
 				<StatusDot variant="active" />
 			</div>
@@ -184,8 +186,9 @@
 	}
 	.title-text {
 		min-width: 0;
-		overflow-wrap: anywhere;
-		white-space: normal;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 		line-height: 1.3;
 	}
 	/* Figma "top button": the buttons rest at 50% and light up on hover. */

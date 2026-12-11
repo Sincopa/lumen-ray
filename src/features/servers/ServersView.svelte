@@ -11,6 +11,7 @@
 	import { catalog } from '../../lib/services';
 	import { errorCode } from '../../lib/services/errors';
 	import { t } from '../../lib/i18n';
+	import { tooltip } from '../../lib/actions/tooltip';
 	import { serverDisplayName } from '../../lib/utils/serverDisplayName';
 	import type { Server } from '../../lib/services/catalog';
 	import reloadIcon from '../../assets/icons/reload.svg';
@@ -268,7 +269,10 @@
 				</span>
 				<span class="server-text">
 					<span class="protocol">{t('rules.subscriptionServer')}</span>
-					<span class="special-title">
+					<span
+						class="special-title"
+						use:tooltip={activeSubscription?.name ?? 'Подписка'}
+					>
 						{activeSubscription?.name ?? 'Подписка'}
 					</span>
 				</span>
@@ -346,7 +350,7 @@
 					/>
 					<span class="server-text">
 						<span class="protocol">{server.protocol}</span>
-						<span class="server-name">
+						<span class="server-name" use:tooltip={serverDisplayName(server)}>
 							{serverDisplayName(server)}
 						</span>
 					</span>
@@ -455,6 +459,7 @@
 	.server-row {
 		transform-origin: top left;
 		width: 100%;
+		min-width: 0;
 		min-height: var(--design-row-height);
 		flex-shrink: 0;
 		display: flex;
@@ -493,9 +498,16 @@
 		gap: 6px;
 		min-width: 0;
 		flex: 1;
-		overflow-wrap: anywhere;
 		font-size: 14px;
 		line-height: 1.35;
+	}
+	.server-name,
+	.special-title,
+	.protocol {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 	.protocol {
 		font-size: 10px;
@@ -525,7 +537,7 @@
 	}
 	.grid .server-row {
 		display: grid;
-		height: max-content;
+		height: auto;
 		grid-template-rows: auto auto;
 		align-content: start;
 		justify-content: stretch;
@@ -552,7 +564,6 @@
 	}
 	.grid .server-name {
 		grid-column: 1 / -1;
-		overflow-wrap: anywhere;
 		line-height: 1.35;
 	}
 	/* The dot follows the ping in a card; the ping is at 75% until chosen. */

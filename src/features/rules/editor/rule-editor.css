@@ -133,8 +133,10 @@
 	font-weight: 600;
 }
 .rule-editor-view .process-name {
-	overflow-wrap: anywhere;
 	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 .rule-editor-view .muted {
 	color: #ffffff80;

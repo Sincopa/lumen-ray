@@ -12,6 +12,7 @@
 	import RoundCheckbox from '../../../components/RoundCheckbox.svelte';
 	import ToggleSwitch from '../../../components/ToggleSwitch.svelte';
 	import { t } from '../../../lib/i18n';
+	import { tooltip } from '../../../lib/actions/tooltip';
 
 	interface Props {
 		rule: Rule;
@@ -48,7 +49,7 @@
 <div class="rule-right" class:compact>
 	<button
 		class="server-pill"
-		title={serverName}
+		use:tooltip={serverName}
 		onclick={onPickServer}
 		aria-label={rule.name + ': ' + t('servers.title') + ' — ' + serverName}
 	>
@@ -155,8 +156,9 @@
 		font-weight: 400;
 		color: #ffffffbf;
 		min-width: 0;
-		overflow-wrap: anywhere;
-		white-space: normal;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 	@media (max-width: 350px) {
 		.rule-right {

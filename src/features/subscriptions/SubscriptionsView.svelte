@@ -11,6 +11,7 @@
 	import { canSwitch, isActive } from '../../lib/services/connection';
 	import { refreshSubscriptionWithStatus } from '../../lib/services/maintenance';
 	import { t } from '../../lib/i18n';
+	import { tooltip } from '../../lib/actions/tooltip';
 	import type { Subscription } from '../../lib/services/catalog';
 	import ConfirmDialog from '../../components/ConfirmDialog.svelte';
 	import PopupMenu from '../../components/PopupMenu.svelte';
@@ -242,7 +243,7 @@
 								aria-pressed={active}
 								onclick={() => selectSubscription(sub.id)}
 							>
-								<span class="sub-name">{sub.name}</span>
+								<span class="sub-name" use:tooltip={sub.name}>{sub.name}</span>
 								{#if active}
 									<span class="dot" in:pop={{ start: 0.5 }}>
 										<StatusDot />
@@ -408,8 +409,10 @@
 		font-weight: 400;
 		line-height: 1.3;
 		letter-spacing: 0;
-		overflow-wrap: anywhere;
-		white-space: normal;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 	.dot {
 		display: inline-flex;

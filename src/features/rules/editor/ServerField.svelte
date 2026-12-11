@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Server } from '../../../lib/services/catalog';
 	import { t } from '../../../lib/i18n';
+	import { tooltip } from '../../../lib/actions/tooltip';
 	import { serverDisplayName } from '../../../lib/utils/serverDisplayName';
 	import CountryFlag from '../../../components/CountryFlag.svelte';
 	import DesignPickerField from '../../../components/DesignPickerField.svelte';
@@ -48,7 +49,10 @@
 			<CountryFlag countryCode={server.countryCode} size={32} />
 		{/if}
 	{/snippet}
-	<span class="server-name">
+	<span
+		class="server-name"
+		use:tooltip={server ? serverDisplayName(server) : ''}
+	>
 		{#if serverId === 'direct'}
 			{t('rules.direct')}
 		{:else if serverId === 'block'}
@@ -71,7 +75,9 @@
 		background: #ffffff1a;
 	}
 	.server-name {
-		overflow-wrap: anywhere;
 		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 </style>

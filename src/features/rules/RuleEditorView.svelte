@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Rule, RuleMatcher, Server } from '../../lib/services/catalog';
 	import { t } from '../../lib/i18n';
+	import { tooltip } from '../../lib/actions/tooltip';
 	import { screen, screenOut, morphIn, morphOut } from '../../lib/motion';
 	import DesignTextField from '../../components/DesignTextField.svelte';
 	import DesignPickerField from '../../components/DesignPickerField.svelte';
@@ -262,7 +263,9 @@
 								<strong class="process-count">{processes.length}</strong>
 								<span class="muted">{t('rules.selectedCount')}</span>
 							{:else}
-								<span class="process-name">{processes[0]}</span>
+								<span class="process-name" use:tooltip={processes[0]}>
+									{processes[0]}
+								</span>
 							{/if}
 						</DesignPickerField>
 						{#if isAndroid}

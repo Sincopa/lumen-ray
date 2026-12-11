@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Rule, RuleMatcher } from '../../../lib/services/catalog';
 	import { t } from '../../../lib/i18n';
+	import { tooltip } from '../../../lib/actions/tooltip';
 	import { formatRuleDisplayName } from '../ruleDisplay';
 
 	interface Props {
@@ -22,6 +23,22 @@
 	}: Props = $props();
 
 	const isGeo = $derived(matcher === 'geosite' || matcher === 'geoip');
+	const displayName = $derived(
+		matcher === 'final'
+			? t('rules.everythingElse') || 'Всё остальное'
+			: formatRuleDisplayName(rule.name),
+	);
+	const details = $derived(
+		matcher === 'final'
+			? t('rules.finalDetails') || 'MATCH'
+			: isGeo
+				? matcher === 'geosite'
+					? 'GeoSite'
+					: 'GeoIP'
+				: matcher === 'domain'
+					? subscriptionName
+					: serverName,
+	);
 </script>
 
 <div class="rule-left">
@@ -31,21 +48,14 @@
 		onclick={onEdit}
 		aria-label={t('rules.edit', { name: rule.name })}
 	>
-		<span class="rule-name" title={formatRuleDisplayName(rule.name)}>
-			{matcher === 'final'
-				? t('rules.everythingElse') || 'Всё остальное'
-				: formatRuleDisplayName(rule.name)}
+		<span class="rule-name" use:tooltip={displayName}>
+			{displayName}
 		</span>
-		{#if !nested || isGeo}<span class="rule-details">
-				{matcher === 'final'
-					? t('rules.finalDetails') || 'MATCH'
-					: isGeo
-						? matcher === 'geosite'
-							? 'GeoSite'
-							: 'GeoIP'
-						: matcher === 'domain'
-							? subscriptionName
-							: serverName}
+		{#if !nested || isGeo}<span
+				class="rule-details"
+				use:tooltip={details ?? ''}
+			>
+				{details}
 			</span>{/if}
 	</button>
 </div>
@@ -74,25 +84,27 @@
 	}
 	.rule-text.inline-name {
 		flex-direction: row;
-		flex-wrap: wrap;
 		justify-content: flex-start;
 		align-items: baseline;
 		gap: 6px;
+	}
+	.rule-name,
+	.rule-details {
+		min-width: 0;
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 	.rule-name {
 		font-size: 14px;
 		line-height: 20px;
 		font-weight: 400;
 		letter-spacing: -0.28px;
-		max-width: 100%;
-		overflow-wrap: anywhere;
-		white-space: normal;
 	}
 	.rule-details {
 		font-size: 10px;
 		line-height: 14px;
-		overflow-wrap: anywhere;
-		white-space: normal;
 		letter-spacing: 0;
 		color: #ffffff80;
 	}

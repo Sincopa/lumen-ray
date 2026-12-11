@@ -14,6 +14,7 @@
 	import fileIcon from '../../assets/icons/file.svg';
 	import RoundCheckbox from '../../components/RoundCheckbox.svelte';
 	import { t } from '../../lib/i18n';
+	import { tooltip } from '../../lib/actions/tooltip';
 
 	const searchTask = createDeferredTask();
 	onDestroy(searchTask.cancel);
@@ -252,10 +253,16 @@
 					</div>
 					<div class="process-info">
 						<!-- Android: the app label is the title, the package the detail. -->
-						<span class="process-name">
+						<span
+							class="process-name"
+							use:tooltip={isAndroid ? item.detail : item.name}
+						>
 							{isAndroid ? item.detail : item.name}
 						</span>
-						<span class="process-detail">
+						<span
+							class="process-detail"
+							use:tooltip={isAndroid ? item.name : item.detail}
+						>
 							{isAndroid ? item.name : item.detail}
 						</span>
 					</div>
@@ -459,16 +466,18 @@
 		line-height: 18.2px;
 		letter-spacing: -0.28px;
 		color: #ffffff;
-		overflow-wrap: anywhere;
-		white-space: normal;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
 	.process-detail {
 		font-size: 12px;
 		line-height: 15.6px;
 		color: #ffffff80;
-		overflow-wrap: anywhere;
-		white-space: normal;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
 	.process-right {

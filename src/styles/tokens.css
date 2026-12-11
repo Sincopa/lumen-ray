@@ -422,6 +422,7 @@ form label {
 	color: rgba(255, 255, 255, 0.8);
 	letter-spacing: -0.1px;
 	white-space: normal;
+	overflow-wrap: anywhere;
 	text-align: center;
 	max-width: 180px;
 	line-height: 1.3;
