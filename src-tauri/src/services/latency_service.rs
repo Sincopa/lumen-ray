@@ -2,7 +2,6 @@ use crate::{app::state::AppState, domain::errors::Result};
 use std::time::{Duration, Instant};
 
 static PROBES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
-static PROBE_STARTUP: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 pub async fn ping(state: &AppState, id: String) -> Result<serde_json::Value> {
     let (value, lead) = ping_inner(state, &id).await?;
@@ -139,7 +138,7 @@ pub(crate) async fn isolated_core(
         repo.settings.dns_server = crate::storage::repository::Settings::default().dns_server;
     }
     let assets = crate::xray::geo::assets_for_core(&state.core.read().await);
-    let _startup = PROBE_STARTUP.lock().await;
+    let _startup = crate::engine::CORE_STARTUP.lock().await;
     // A port another app took between discovery and bind fails the start; new ports fix it.
     let tags = if members {
         member_tags(&repo, id)
@@ -205,7 +204,7 @@ pub(crate) async fn isolated_core(
     } else {
         Vec::new()
     };
-    let startup = PROBE_STARTUP.lock().await;
+    let startup = crate::engine::CORE_STARTUP.lock().await;
     let (proxy, metrics) = crate::engine::xray::ports().ok()?;
     let member_ports = probe_ports(tags.len(), &core_ports(proxy, metrics))?;
     let config = crate::xray::config::build(&repo, id, proxy, metrics, false).ok()?;

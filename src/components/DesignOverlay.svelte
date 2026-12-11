@@ -2,6 +2,7 @@
 	import type { Snippet } from 'svelte';
 	import { fade } from 'svelte/transition';
 	import { pop, rise } from '../lib/motion';
+	import { isTopModal, trapFocus } from '../lib/actions/trapFocus';
 
 	interface Props {
 		labelledby: string;
@@ -23,9 +24,11 @@
 		children,
 		footer,
 	}: Props = $props();
+	let overlay: HTMLDivElement;
 
 	function handleKeydown(event: KeyboardEvent) {
-		if (event.key === 'Escape' && dismissible) {
+		if (event.defaultPrevented) return;
+		if (event.key === 'Escape' && dismissible && isTopModal(overlay)) {
 			event.preventDefault();
 			onDismiss();
 		}
@@ -36,8 +39,15 @@
 
 <!-- Full-window dim. The header stays above it. -->
 <div
+	bind:this={overlay}
+	use:trapFocus
 	class="design-overlay"
-	role="presentation"
+	role="dialog"
+	tabindex="-1"
+	aria-modal="true"
+	aria-labelledby={labelledby}
+	aria-describedby={describedby}
+	onkeydown={handleKeydown}
 	in:fade={{ duration: 200 }}
 	out:fade={{ duration: 160 }}
 	onclick={(event) => {
@@ -51,10 +61,6 @@
 		></div>{/if}
 	<div
 		class="overlay-content"
-		role="dialog"
-		aria-modal="true"
-		aria-labelledby={labelledby}
-		aria-describedby={describedby}
 		in:pop={{ start: 0.95, duration: 300, delay: 40 }}
 		out:pop={{ start: 0.97, duration: 140 }}
 	>

@@ -133,7 +133,7 @@ impl CoreProcess {
         }
         // Not reaped yet, so the pid and group cannot have been reused.
         if unsafe { libc::killpg(self.pid, libc::SIGTERM) } == 0 {
-            if let Ok(exit) = tokio::time::timeout(Duration::from_secs(3), self.wait()).await {
+            if let Ok(exit) = tokio::time::timeout(Duration::from_millis(250), self.wait()).await {
                 let exit = exit?;
                 log::info!("Xray graceful shutdown: {exit}");
                 return Ok(());

@@ -251,7 +251,7 @@ impl CoreProcess {
         )
         .await;
         if matches!(result,Ok(Ok(status)) if status.success()) {
-            if let Ok(exit) = tokio::time::timeout(Duration::from_secs(3), self.wait()).await {
+            if let Ok(exit) = tokio::time::timeout(Duration::from_millis(250), self.wait()).await {
                 let exit = exit?;
                 log::info!("Xray graceful shutdown: {exit}");
                 return Ok(());

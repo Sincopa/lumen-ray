@@ -3,6 +3,10 @@
 pub mod dns;
 pub mod xray;
 
+/// Port discovery releases temporary listeners before Xray binds them. All
+/// local core startups share this gate, including background latency probes.
+pub(crate) static CORE_STARTUP: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 use crate::{app::state::AppState, domain::errors::Result, storage::repository::Repository};
 use std::{future::Future, pin::Pin, sync::Arc, time::Instant};
 

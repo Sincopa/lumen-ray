@@ -27,6 +27,7 @@ function createApplicationUpdateController() {
 		progress: null,
 	});
 	let pendingCheck: Promise<void> | null = null;
+	let pendingInstall: Promise<void> | null = null;
 	// A failed background check (no network yet, the tunnel still coming up)
 	// tries again a little later instead of waiting for the next launch.
 	const retryDelays = [30_000, 120_000, 600_000];
@@ -34,6 +35,7 @@ function createApplicationUpdateController() {
 	let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
 	async function check(options: { silent?: boolean } = {}) {
+		if (pendingInstall) return pendingInstall;
 		if (pendingCheck) {
 			// The user asked while a background check runs: show that it does.
 			if (!options.silent) {
@@ -89,28 +91,47 @@ function createApplicationUpdateController() {
 		return pendingCheck;
 	}
 
-	async function install() {
-		if (!runtime.isTauri) return;
-		state.update((value) => ({ ...value, status: 'downloading', progress: 0 }));
-		// The backend reports [downloaded, total] bytes as the package arrives.
-		const unlisten = await listen<[number, number | null]>(
-			'application-update-progress',
-			({ payload: [downloaded, total] }) => {
+	function install(): Promise<void> {
+		if (pendingInstall) return pendingInstall;
+		if (!runtime.isTauri) return Promise.resolve();
+		pendingInstall = (async () => {
+			// An older manifest response must settle before download state is shown.
+			await pendingCheck;
+			clearTimeout(retryTimer);
+			state.update((value) => ({
+				...value,
+				status: 'downloading',
+				progress: 0,
+			}));
+			const unlisten = await listen<[number, number | null]>(
+				'application-update-progress',
+				({ payload: [downloaded, total] }) => {
+					state.update((value) => ({
+						...value,
+						progress: total ? Math.min(1, downloaded / total) : null,
+					}));
+				},
+			).catch(() => null);
+			try {
+				await invoke('install_application_update');
+			} finally {
+				unlisten?.();
+			}
+		})()
+			.then(async () => {
+				pendingInstall = null;
+				await check();
+			})
+			.catch((cause) => {
+				pendingInstall = null;
+				console.error('[application-update] Update installation failed', cause);
 				state.update((value) => ({
 					...value,
-					progress: total ? Math.min(1, downloaded / total) : null,
+					status: 'error',
+					progress: null,
 				}));
-			},
-		).catch(() => null);
-		try {
-			await invoke('install_application_update');
-			await check();
-		} catch (cause) {
-			console.error('[application-update] Update installation failed', cause);
-			state.update((value) => ({ ...value, status: 'error', progress: null }));
-		} finally {
-			unlisten?.();
-		}
+			});
+		return pendingInstall;
 	}
 
 	return { state, check, install };

@@ -120,7 +120,12 @@ fn unavailable() -> BackendError {
 }
 
 fn lower(path: &Path) -> String {
-    path.to_string_lossy().replace('/', "\\").to_lowercase()
+    let path = path.to_string_lossy().replace('/', "\\").to_lowercase();
+    if let Some(unc) = path.strip_prefix(r"\\?\unc\") {
+        format!(r"\\{unc}")
+    } else {
+        path.strip_prefix(r"\\?\").unwrap_or(&path).to_owned()
+    }
 }
 
 /// `path` is `folder` or inside it.
@@ -143,6 +148,13 @@ pub fn validate(
         return Err(invalid("Too many programs"));
     }
     let mut result: Vec<String> = Vec::new();
+    let protected: Vec<String> = protected
+        .iter()
+        .flat_map(|own| {
+            std::iter::once(lower(own))
+                .chain(std::fs::canonicalize(own).ok().map(|path| lower(&path)))
+        })
+        .collect();
     for app in apps {
         let app = app.trim();
         if app.is_empty() || app.len() > MAX_PATH_LENGTH || app.chars().any(char::is_control) {
@@ -161,11 +173,22 @@ pub fn validate(
             return Err(invalid("Choose a program file (.exe)"));
         }
         // Xray carries the VPN itself; it has to reach the server directly.
-        if path
-            .file_name()
-            .is_some_and(|name| name.eq_ignore_ascii_case("xray.exe"))
-            || windows.is_some_and(|windows| inside(path, windows))
-            || protected.iter().any(|own| lower(own) == lower(path))
+        let resolved = std::fs::canonicalize(path).ok();
+        let core = |path: &Path| {
+            path.file_name()
+                .is_some_and(|name| name.eq_ignore_ascii_case("xray.exe"))
+        };
+        if core(path)
+            || resolved.as_deref().is_some_and(core)
+            || windows.is_some_and(|windows| {
+                inside(path, windows)
+                    || resolved
+                        .as_deref()
+                        .is_some_and(|real| inside(real, windows))
+            })
+            || protected.iter().any(|own| {
+                *own == lower(path) || resolved.as_ref().is_some_and(|real| *own == lower(real))
+            })
         {
             return Err(invalid("This program cannot be blocked"));
         }
@@ -706,9 +729,10 @@ pub(super) async fn serve<P: AsyncRead + AsyncWrite + Unpin>(
         },
         Request::EmergencyUnlock => {
             let ok = tokio::task::spawn_blocking(|| {
-                kill_switch_guard::emergency_unlock();
-                super::service::set_auto_start(false);
-                clear().is_ok()
+                let unlocked = kill_switch_guard::emergency_unlock();
+                super::service::set_auto_start(!unlocked);
+                let cleared = clear().is_ok();
+                unlocked && cleared
             })
             .await
             .unwrap_or(false);
@@ -737,9 +761,10 @@ pub(super) async fn serve<P: AsyncRead + AsyncWrite + Unpin>(
                 match tokio::task::spawn_blocking(move || {
                     let result = apply(&apps).map(|missing| (missing, installed()));
                     if result.is_ok() {
-                        let active_guard = guard_cfg.is_active();
-                        kill_switch_guard::update(guard_cfg);
-                        super::service::set_auto_start(active_guard);
+                        if !kill_switch_guard::update(guard_cfg) {
+                            return Err(failed());
+                        }
+                        super::service::set_auto_start(kill_switch_guard::is_active());
                     }
                     result
                 })
@@ -947,9 +972,11 @@ mod tests {
     fn refuses_windows_lumen_and_the_core() {
         for value in [
             r"C:\Windows\System32\svchost.exe",
+            r"\\?\C:\Windows\System32\svchost.exe",
             r"c:/windows/explorer.exe",
             r"C:\Program Files\..\Windows\System32\svchost.exe",
             r"C:\Users\me\AppData\Local\Lumen\lumen.exe",
+            r"\\?\C:\Users\me\AppData\Local\Lumen\lumen.exe",
             r"C:\ProgramData\Lumen\core\26.9.9\xray.exe",
         ] {
             assert!(checked(&[value]).is_err(), "{value:?}");

@@ -476,8 +476,8 @@ pub async fn prepare_import(
     } else {
         "import"
     };
-    let source_kind = if input.trim().starts_with("http://") || input.trim().starts_with("https://")
-    {
+    let source_url = crate::subscription::fetcher::subscription_url(&input)?;
+    let source_kind = if source_url.is_some() {
         "remote"
     } else {
         "inline"
@@ -495,7 +495,7 @@ pub async fn prepare_import(
         .map(str::to_owned)
         .or_else(|| fetched.suggested_name.clone())
         .or_else(|| {
-            url::Url::parse(input.trim()).ok().and_then(|url| {
+            source_url.and_then(|url| {
                 if let Some(fragment) = url.fragment().map(str::trim).filter(|f| !f.is_empty()) {
                     let decoded =
                         percent_encoding::percent_decode_str(fragment).decode_utf8_lossy();
@@ -785,8 +785,8 @@ pub fn ordered_rules(rules: &[Rule]) -> Vec<&Rule> {
     rows
 }
 
-/// Replace a preset that still tunnels every connection, or that does not send
-/// Discord.exe through the VPN.
+/// Replace the legacy preset that still tunnels every connection. Missing or
+/// disabled current rows are user choices, not a reliable migration marker.
 pub fn upgrade_russia_optimized(repo: &mut Repository) -> bool {
     use crate::storage::repository::RuleMatcher;
     let preset = "russia-optimized";
@@ -796,28 +796,9 @@ pub fn upgrade_russia_optimized(repo: &mut Repository) -> bool {
         .filter(|rule| rule.preset_id.as_deref() == Some(preset))
         .cloned()
         .collect();
-    // An earlier version shipped the Discord.exe row disabled, which left voice on
-    // the blocked direct path.
-    let discord_via_vpn = current.iter().any(|rule| {
-        rule.matcher == RuleMatcher::Application
-            && rule.enabled
-            && rule.name.eq_ignore_ascii_case("Discord.exe")
-            && !matches!(rule.server_id.as_str(), "direct" | "block")
-    });
-    let has = |name: &str, matcher: RuleMatcher| {
-        current
-            .iter()
-            .any(|rule| rule.matcher == matcher && rule.name == name)
-    };
-    let russian_domains_lose = current.iter().position(|rule| rule.name == "youtube")
-        < current.iter().position(|rule| rule.name == "category-ru");
     let stale = current
         .iter()
-        .any(|rule| rule.matcher == RuleMatcher::Final)
-        || !discord_via_vpn
-        || !has("discord", RuleMatcher::Geosite)
-        || !has("youtube", RuleMatcher::Geosite)
-        || russian_domains_lose;
+        .any(|rule| rule.matcher == RuleMatcher::Final);
     if current.is_empty() || !stale {
         return false;
     }
@@ -855,11 +836,7 @@ pub fn migrate_geo_tags(repo: &mut Repository) -> bool {
             .iter()
             .filter(|rule| rule.preset_id.as_deref() == Some(preset))
             .collect();
-        let current = rows
-            .iter()
-            .any(|rule| rule.name == "ru-available-only-inside")
-            || rows.iter().any(|rule| rule.name == "ru-blocked");
-        if rows.is_empty() || (current && !rows.iter().any(|rule| legacy(rule))) {
+        if !rows.iter().any(|rule| legacy(rule)) {
             continue;
         }
         let target = rows
@@ -905,7 +882,7 @@ async fn fetch_subscription(
     state: &AppState,
     input: &str,
 ) -> Result<crate::subscription::fetcher::FetchedSubscription> {
-    if !input.trim().starts_with("https://") && !input.trim().starts_with("http://") {
+    if crate::subscription::fetcher::subscription_url(input)?.is_none() {
         return state.subscription_client.fetch_with_metadata(input).await;
     }
     let transport = state

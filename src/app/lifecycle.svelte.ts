@@ -130,6 +130,7 @@ export function installLifecycle() {
 	});
 
 	onMount(() => {
+		let disposed = false;
 		if (runtime.isTauri) {
 			void invoke('frontend_ready').catch(() => {});
 		}
@@ -142,13 +143,7 @@ export function installLifecycle() {
 		const handleContextMenu = (e: MouseEvent) => {
 			e.preventDefault();
 		};
-		const handleKeyDown = (e: KeyboardEvent) => {
-			if (e.key === 'Tab') {
-				e.preventDefault();
-			}
-		};
 		window.addEventListener('contextmenu', handleContextMenu);
-		window.addEventListener('keydown', handleKeyDown);
 		// The macOS window loses native wheel and trackpad scrolling of lists.
 		const removeWheelScroll = isMac ? installWheelScroll() : undefined;
 
@@ -160,24 +155,37 @@ export function installLifecycle() {
 			if (!document.hidden) void connection.refresh();
 		};
 		if (runtime.isTauri && isAndroid) {
-			void onBackButtonPress(handleBack)
+			void onBackButtonPress(() => {
+				if (!disposed) handleBack();
+			})
 				.then((listener) => {
-					unlistenBack = () => void listener.unregister();
+					const unregister = () => {
+						void listener.unregister().catch(() => {});
+					};
+					if (disposed) {
+						unregister();
+						return;
+					}
+					unlistenBack = unregister;
 				})
 				.catch(() => {});
 			document.addEventListener('visibilitychange', handleVisible);
 		}
 		if (runtime.isTauri) {
-			listen('navigate:settings', () => {
-				shell.goToTab('settings');
-			}).then((unlisten) => {
-				unlistenNavigate = unlisten;
-			});
+			void listen('navigate:settings', () => {
+				if (!disposed) shell.goToTab('settings');
+			})
+				.then((unlisten) => {
+					if (disposed) unlisten();
+					else unlistenNavigate = unlisten;
+				})
+				.catch(() => {});
 		}
 
 		return () => {
+			disposed = true;
+			connection.dispose();
 			window.removeEventListener('contextmenu', handleContextMenu);
-			window.removeEventListener('keydown', handleKeyDown);
 			removeWheelScroll?.();
 			document.removeEventListener('visibilitychange', handleVisible);
 			unlistenNavigate?.();

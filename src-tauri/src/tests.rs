@@ -300,7 +300,7 @@ rules:
   - GEOSITE,CATEGORY-RU,DIRECT
   - GEOIP,RU,DIRECT
   - PROCESS-NAME,Discord.exe,Poland
-  - DOMAIN-SUFFIX,openai.com,Poland
+  - DOMAIN-SUFFIX,example.net,Poland
   - MATCH,Poland
 "#;
     let parsed = parser::parse(yaml, "sub").unwrap();
@@ -308,7 +308,7 @@ rules:
     let names: Vec<_> = parsed.rules.iter().map(|rule| rule.name.as_str()).collect();
     assert_eq!(
         names,
-        vec!["category-ru", "ru", "Discord.exe", "openai.com", "match"]
+        vec!["category-ru", "ru", "Discord.exe", "example.net", "match"]
     );
     assert_eq!(parsed.rules[0].server_id, "direct");
     assert_eq!(parsed.rules[2].server_id, parsed.nodes[0].id);
@@ -2456,7 +2456,9 @@ mod hwid_tests {
 }
 
 mod auto_probe;
+mod audit_regressions;
 mod auto_routing;
+mod connection_performance;
 mod dns_fallback;
 mod native;
 mod reliability;

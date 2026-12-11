@@ -12,6 +12,10 @@ pub mod device_identity;
 #[cfg(windows)]
 pub mod helper;
 #[cfg(windows)]
+mod guard_acl;
+#[cfg(windows)]
+mod guard_store;
+#[cfg(windows)]
 pub mod helper_log;
 #[cfg(windows)]
 pub mod icons;

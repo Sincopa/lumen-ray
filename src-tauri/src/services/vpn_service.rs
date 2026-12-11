@@ -57,21 +57,18 @@ pub async fn publish(state: &AppState, app: &tauri::AppHandle, snapshot: Snapsho
 /// newer request superseded it. A request that is itself superseded while it
 /// waits (the user picked yet another server) leaves the queue at once.
 async fn maintenance(state: &AppState, ticket: u64) -> Result<tokio::sync::MutexGuard<'_, ()>> {
-    let superseded = async {
-        while state.connection_generation.load(Ordering::Acquire) == ticket {
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-    };
+    let mut shutdown = state.shutdown.subscribe();
     tokio::select! {
         guard = state.updates.lock() => Ok(guard),
-        _ = superseded => Err(cancelled()),
+        _ = superseded(state, ticket) => Err(cancelled()),
+        _ = shutdown.wait_for(|stopping| *stopping) => Err(cancelled()),
         _ = tokio::time::sleep(Duration::from_secs(90)) => {
             Err(BackendError::new("BUSY", "Maintenance is in progress"))
         }
     }
 }
 pub async fn connect(state: &Arc<AppState>, app: &tauri::AppHandle, id: String) -> Result<()> {
-    let ticket = begin_generation(&state.connection_generation, None)?;
+    let ticket = begin_request(state, None)?;
     let _transaction = maintenance(state, ticket).await?;
     state.recovery_attempts.lock().await.clear();
     connect_with_selection(state, app, id, true, Some(ticket), true).await
@@ -81,7 +78,7 @@ pub async fn connect_exact(
     app: &tauri::AppHandle,
     id: String,
 ) -> Result<()> {
-    let ticket = begin_generation(&state.connection_generation, None)?;
+    let ticket = begin_request(state, None)?;
     let _transaction = maintenance(state, ticket).await?;
     state.recovery_attempts.lock().await.clear();
     connect_with_selection(state, app, id, false, Some(ticket), true).await
@@ -97,7 +94,9 @@ pub async fn connect_if_current(
 }
 
 pub async fn prewarm(state: &Arc<AppState>) {
-    let Ok(_operation) = state.connection_operation.acquire().await else {
+    // Preparation is optional. Do not queue it ahead of a user operation.
+    let generation = state.connection_generation.load(Ordering::Acquire);
+    let Ok(_operation) = state.connection_operation.try_acquire() else {
         return;
     };
     if *state.shutdown.borrow() {
@@ -112,6 +111,9 @@ pub async fn prewarm(state: &Arc<AppState>) {
         Some(id) => connection_candidates(state, id).await.into_iter().next(),
         None => None,
     };
+    if state.connection_generation.load(Ordering::Acquire) != generation {
+        return;
+    }
     if let Err(error) = backend()
         .prewarm(state, &repo, selected.as_deref(), &mut session.backend)
         .await
@@ -150,7 +152,7 @@ async fn connect_with_selection(
     expected_generation: Option<u64>,
     restore_previous: bool,
 ) -> Result<()> {
-    let generation = begin_generation(&state.connection_generation, expected_generation)?;
+    let generation = begin_request(state, expected_generation)?;
     let requested_at = Instant::now();
     let _operation = state
         .connection_operation
@@ -160,6 +162,10 @@ async fn connect_with_selection(
     if state.connection_generation.load(Ordering::Acquire) != generation {
         return Err(cancelled());
     }
+    log::info!(
+        "VPN timing: connection queue {} ms",
+        requested_at.elapsed().as_millis()
+    );
     let previous_snapshot = if restore_previous {
         Some(state.snapshot.read().await.clone())
     } else {
@@ -421,19 +427,13 @@ async fn connect_session_with_repository(
     }
     let mut verified_ip = None;
     if result.is_ok() {
-        let verification = async {
-            let check = super::health::verify(proxy_port, is_tun);
-            tokio::pin!(check);
-            loop {
-                tokio::select! {
-                    result=&mut check => return result,
-                    _=tokio::time::sleep(Duration::from_millis(100)) => {
-                        if state.connection_generation.load(Ordering::Acquire)!=generation || *state.shutdown.borrow() { return Err(cancelled()); }
-                    }
-                }
-            }
+        let mut shutdown = state.shutdown.subscribe();
+        let verification = tokio::select! {
+            result = super::health::verify(proxy_port, is_tun) => result,
+            _ = superseded(state, generation) => Err(cancelled()),
+            _ = shutdown.wait_for(|stopping| *stopping) => Err(cancelled()),
         };
-        match verification.await {
+        match verification {
             Ok(ip) => verified_ip = ip,
             Err(error) => result = Err(error),
         }
@@ -614,8 +614,44 @@ fn begin_generation(counter: &std::sync::atomic::AtomicU64, expected: Option<u64
         None => Ok(counter.fetch_add(1, Ordering::AcqRel) + 1),
     }
 }
+
+fn begin_request(state: &AppState, expected: Option<u64>) -> Result<u64> {
+    let generation = begin_generation(&state.connection_generation, expected)?;
+    state.connection_changed.notify_waiters();
+    Ok(generation)
+}
+
+async fn generation_changed(
+    counter: &std::sync::atomic::AtomicU64,
+    changed: &tokio::sync::Notify,
+    expected: u64,
+) {
+    loop {
+        // Register before reading the counter, so a change between the read and
+        // the await cannot be lost. There is no polling delay on user actions.
+        let notified = changed.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        if counter.load(Ordering::Acquire) != expected {
+            return;
+        }
+        notified.await;
+    }
+}
+
+async fn superseded(state: &AppState, expected: u64) {
+    generation_changed(
+        &state.connection_generation,
+        &state.connection_changed,
+        expected,
+    )
+    .await;
+}
+
 pub async fn disconnect(state: &AppState, app: &tauri::AppHandle) -> Result<()> {
+    let requested_at = Instant::now();
     state.connection_generation.fetch_add(1, Ordering::AcqRel);
+    state.connection_changed.notify_waiters();
     *state.desired_server.write().await = None;
     let _operation = state
         .connection_operation
@@ -626,6 +662,10 @@ pub async fn disconnect(state: &AppState, app: &tauri::AppHandle) -> Result<()> 
     let result = disconnect_session(state, app, &mut session).await;
     *state.desired_server.write().await = None;
     *state.session.lock().await = session;
+    log::info!(
+        "VPN timing: disconnect result {} ms",
+        requested_at.elapsed().as_millis()
+    );
     result
 }
 async fn disconnect_session(
@@ -669,6 +709,9 @@ async fn disconnect_session(
 /// DHCP are up; a single attempt then failed verification and the tunnel stayed
 /// down until the user restarted the app. Wait for a network, then retry.
 pub async fn auto_connect(state: &Arc<AppState>, app: &tauri::AppHandle, id: String) {
+    // Login may be waiting for DHCP when the user explicitly disconnects.
+    // Keep that cancellation, including during the very first startup wait.
+    let mut generation = state.connection_generation.load(Ordering::Acquire);
     #[cfg(any(windows, target_os = "macos"))]
     {
         let deadline = Instant::now() + Duration::from_secs(90);
@@ -676,7 +719,9 @@ pub async fn auto_connect(state: &Arc<AppState>, app: &tauri::AppHandle, id: Str
         while crate::platform::network_watch::physical_fingerprint().is_none()
             && Instant::now() < deadline
         {
-            if *state.shutdown.borrow() {
+            if *state.shutdown.borrow()
+                || state.connection_generation.load(Ordering::Acquire) != generation
+            {
                 return;
             }
             waited = true;
@@ -684,8 +729,8 @@ pub async fn auto_connect(state: &Arc<AppState>, app: &tauri::AppHandle, id: Str
         }
         if waited {
             log::info!("Automatic connection waited for the network");
-            // DHCP and DNS settle a moment after the adapter reports a gateway.
-            tokio::time::sleep(Duration::from_secs(2)).await;
+            // Start the local core now; its readiness and path checks already
+            // wait for usable networking. A fixed extra delay only slowed login.
         }
     }
     let mut delay = 3u64;
@@ -693,11 +738,27 @@ pub async fn auto_connect(state: &Arc<AppState>, app: &tauri::AppHandle, id: Str
         // A pick made while disconnected changes no connection generation, so it
         // is checked here: the retry used to reconnect the server chosen before
         // and saved it as the selection again, over the user's new choice.
-        if picked_elsewhere(state, &id).await {
+        if *state.shutdown.borrow()
+            || state.connection_generation.load(Ordering::Acquire) != generation
+            || picked_elsewhere(state, &id).await
+        {
             log::info!("Automatic connection stopped: another server was selected");
             return;
         }
-        let error = match connect(state, app, id.clone()).await {
+        let Ok(ticket) = begin_request(state, Some(generation)) else {
+            return;
+        };
+        let attempt_result = async {
+            let _transaction = maintenance(state, ticket).await?;
+            if picked_elsewhere(state, &id).await {
+                return Err(cancelled());
+            }
+            state.recovery_attempts.lock().await.clear();
+            connect_with_selection(state, app, id.clone(), true, Some(ticket), true).await
+        }
+        .await;
+        generation = ticket.wrapping_add(1);
+        let error = match attempt_result {
             Ok(()) => return,
             Err(error) => error,
         };
@@ -709,14 +770,16 @@ pub async fn auto_connect(state: &Arc<AppState>, app: &tauri::AppHandle, id: Str
             return;
         }
         // Stop as soon as the user connects, disconnects or picks another server.
-        let ours = state.connection_generation.load(Ordering::Acquire);
+        if state.connection_generation.load(Ordering::Acquire) != generation {
+            return;
+        }
         let mut shutdown = state.shutdown.subscribe();
         tokio::select! {
             _ = shutdown.changed() => return,
             _ = tokio::time::sleep(Duration::from_secs(delay)) => {}
         }
         if *state.shutdown.borrow()
-            || state.connection_generation.load(Ordering::Acquire) != ours
+            || state.connection_generation.load(Ordering::Acquire) != generation
             || state.snapshot.read().await.status == "connected"
         {
             return;
@@ -735,7 +798,8 @@ pub(super) fn schedule_recovery(state: Arc<AppState>, app: tauri::AppHandle, ser
         return;
     }
     tauri::async_runtime::spawn(async move {
-        let mut delay = 2u64;
+        // The first recovery starts after jitter only; later failures back off.
+        let mut delay = 0u64;
         let mut generation = state.connection_generation.load(Ordering::Acquire);
         for _ in 0..5 {
             if *state.shutdown.borrow()
@@ -746,14 +810,9 @@ pub(super) fn schedule_recovery(state: Arc<AppState>, app: tauri::AppHandle, ser
                 break;
             }
             let mut shutdown = state.shutdown.subscribe();
-            let cancelled_wait = async {
-                while state.connection_generation.load(Ordering::Acquire) == generation {
-                    tokio::time::sleep(Duration::from_millis(100)).await;
-                }
-            };
             tokio::select! {
                 _ = shutdown.changed() => break,
-                _ = cancelled_wait => break,
+                _ = superseded(&state, generation) => break,
                 _ = tokio::time::sleep(Duration::from_millis(delay * 1000 + generation % 400)) => {},
             }
             if *state.shutdown.borrow()
@@ -778,11 +837,7 @@ pub(super) fn schedule_recovery(state: Arc<AppState>, app: tauri::AppHandle, ser
             let transaction = tokio::select! {
                 guard = state.updates.lock() => Some(guard),
                 _ = shutdown.changed() => None,
-                _ = async {
-                    while state.connection_generation.load(Ordering::Acquire) == generation {
-                        tokio::time::sleep(Duration::from_millis(100)).await;
-                    }
-                } => None,
+                _ = superseded(&state, generation) => None,
                 _ = tokio::time::sleep(Duration::from_secs(90)) => None,
             };
             let Some(_transaction) = transaction else {
@@ -810,7 +865,7 @@ pub(super) fn schedule_recovery(state: Arc<AppState>, app: tauri::AppHandle, ser
                 Err(_) => break,
             }
             generation += 1;
-            delay = (delay * 2).min(60);
+            delay = (delay.max(1) * 2).min(60);
         }
         state.recovery_running.store(false, Ordering::Release);
     });
@@ -822,6 +877,37 @@ pub fn monitor(state: Arc<AppState>, app: tauri::AppHandle) {
 #[cfg(test)]
 mod generation_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn cancellation_wakes_waiters_without_a_polling_interval() {
+        let counter = std::sync::atomic::AtomicU64::new(1);
+        let changed = tokio::sync::Notify::new();
+        let waiting = generation_changed(&counter, &changed, 1);
+        tokio::pin!(waiting);
+        tokio::select! {
+            biased;
+            _ = &mut waiting => panic!("the current generation must keep waiting"),
+            _ = tokio::task::yield_now() => {},
+        }
+        counter.store(2, Ordering::Release);
+        changed.notify_waiters();
+        tokio::time::timeout(Duration::from_secs(1), waiting)
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn cancellation_before_registration_is_not_lost() {
+        let counter = std::sync::atomic::AtomicU64::new(2);
+        let changed = tokio::sync::Notify::new();
+        changed.notify_waiters();
+        tokio::time::timeout(
+            Duration::from_secs(1),
+            generation_changed(&counter, &changed, 1),
+        )
+        .await
+        .unwrap();
+    }
 
     #[cfg(windows)]
     #[tokio::test]

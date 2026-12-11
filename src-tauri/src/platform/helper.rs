@@ -44,6 +44,44 @@ struct StartRequest {
     geo: crate::xray::geo::GeoDatabaseMetadata,
     standby: bool,
 }
+
+/// Only verified executable/geo assets are shared across sequential service
+/// sessions. Credentials and generated configurations remain session-local.
+#[derive(Debug, PartialEq, Eq)]
+struct RuntimeKey {
+    core_version: String,
+    geoip_sha256: String,
+    geosite_sha256: String,
+}
+impl RuntimeKey {
+    fn from_request(request: &StartRequest) -> Self {
+        Self {
+            core_version: request.tunnel.core_version.clone(),
+            geoip_sha256: request.geo.geoip_sha256.clone(),
+            geosite_sha256: request.geo.geosite_sha256.clone(),
+        }
+    }
+}
+
+pub(super) struct SessionAssets {
+    // Drop children before the protected parent directory.
+    data: tempfile::TempDir,
+    _directory: super::staging::Directory,
+    key: RuntimeKey,
+    core: Option<std::path::PathBuf>,
+}
+impl SessionAssets {
+    fn new(key: RuntimeKey) -> Result<Self> {
+        let directory = super::staging::Directory::create()?;
+        let data = tempfile::tempdir_in(directory.path()).map_err(|_| error())?;
+        Ok(Self {
+            data,
+            _directory: directory,
+            key,
+            core: None,
+        })
+    }
+}
 pub struct Helper {
     pipe: Link,
     standby: bool,
@@ -575,10 +613,7 @@ pub async fn run(id: &str, parent: u32) -> Result<()> {
     log::info!("Started");
     let result = serve(id, parent, worker_started).await;
     match &result {
-        Ok(()) => log::info!(
-            "Stopped after {} s",
-            worker_started.elapsed().as_secs()
-        ),
+        Ok(()) => log::info!("Stopped after {} s", worker_started.elapsed().as_secs()),
         Err(failure) => log::warn!(
             "Stopped after {} s: {} ({})",
             worker_started.elapsed().as_secs(),
@@ -600,19 +635,30 @@ async fn serve(id: &str, parent: u32, worker_started: Instant) -> Result<()> {
             return Err(error());
         }
     }
-    serve_session(&mut pipe, worker_started).await
+    serve_session(&mut pipe, worker_started, &mut None).await
 }
 
 /// One tunnel session on an authenticated pipe, in the helper or the service.
 pub(super) async fn serve_session<P: AsyncRead + AsyncWrite + Unpin>(
     pipe: &mut P,
     worker_started: Instant,
+    assets: &mut Option<SessionAssets>,
 ) -> Result<()> {
     let bytes = tokio::time::timeout(Duration::from_secs(15), read_frame(pipe))
         .await
         .map_err(|_| error())??;
     let envelope: StartRequest = serde_json::from_slice(&bytes).map_err(|_| error())?;
-    let result = run_session(pipe, envelope, worker_started).await;
+    let result = async {
+        let key = RuntimeKey::from_request(&envelope);
+        if assets.as_ref().is_none_or(|assets| assets.key != key) {
+            // A new core or Geo generation gets a fresh protected directory;
+            // the old one is dropped here, after the previous session stopped.
+            *assets = Some(SessionAssets::new(key)?);
+        }
+        let assets = assets.as_mut().ok_or_else(error)?;
+        run_session(pipe, envelope, worker_started, assets).await
+    }
+    .await;
     if let Err(failure) = &result {
         let status = match failure.code {
             "TUN_ADAPTER_TIMEOUT" => 2,
@@ -652,10 +698,7 @@ const WINTUN_FAILURE: &str = "Wintun adapter startup failed";
 /// Start Xray on a fresh LumenTun. Called only while this helper runs no core,
 /// so a LumenTun that is still registered belongs to a core that is gone: Xray
 /// would open that dead adapter by name and fail with a Wintun error.
-async fn spawn_core(
-    core: &std::path::Path,
-    bytes: &[u8],
-) -> Result<super::process::CoreProcess> {
+async fn spawn_core(core: &std::path::Path, bytes: &[u8]) -> Result<super::process::CoreProcess> {
     let cleanup_at = Instant::now();
     let removed = tokio::task::spawn_blocking(super::network::clear_stale_lumen_adapters)
         .await
@@ -668,7 +711,11 @@ async fn spawn_core(
     }
     let spawned = super::process::CoreProcess::spawn(core, bytes).await;
     if let Err(failure) = &spawned {
-        log::warn!("Xray could not be launched: {} ({})", failure.code, failure.message);
+        log::warn!(
+            "Xray could not be launched: {} ({})",
+            failure.code,
+            failure.message
+        );
     }
     spawned
 }
@@ -939,7 +986,9 @@ async fn run_session<P: AsyncRead + AsyncWrite + Unpin>(
     mut pipe: &mut P,
     envelope: StartRequest,
     worker_started: Instant,
+    assets: &mut SessionAssets,
 ) -> Result<()> {
+    let data = assets.data.path();
     let standby = envelope.standby;
     let request_ready = worker_started.elapsed().as_millis() as u32;
     let (geoip, geosite) = tokio::time::timeout(Duration::from_secs(30), async {
@@ -969,17 +1018,19 @@ async fn run_session<P: AsyncRead + AsyncWrite + Unpin>(
     };
     let mut bytes = serde_json::to_vec(&config).map_err(|_| error())?;
     let config_ready = worker_started.elapsed().as_millis() as u32;
-    let staging = super::staging::Directory::create()?;
-    let data = tempfile::tempdir_in(staging.path()).map_err(|_| error())?;
     // The authenticated pipe supplies the Geo snapshot; bundled Geo is not initialized here.
-    let mut core = stage_core(
-        &request.core_version,
-        data.path(),
-        envelope.geo,
-        &geoip,
-        &geosite,
-    )
-    .await?;
+    let mut core = if let Some(core) = assets.core.as_ref().filter(|core| {
+        staged_version(core) == Some(request.core_version.as_str())
+            && core.is_file()
+            && crate::xray::geo::has_snapshot(data, &envelope.geo)
+    }) {
+        log::info!("Reusing protected core and Geo assets from the previous session");
+        core.clone()
+    } else {
+        let core = stage_core(&request.core_version, data, envelope.geo, &geoip, &geosite).await?;
+        assets.core = Some(core.clone());
+        core
+    };
     // ~17 MB that would otherwise stay in the service for the whole session.
     drop((geoip, geosite));
     let core_ready = worker_started.elapsed().as_millis() as u32;
@@ -1098,7 +1149,7 @@ async fn run_session<P: AsyncRead + AsyncWrite + Unpin>(
     }
     if standby {
         let routes = routes.as_mut().ok_or_else(error)?;
-        let data_path = data.path().to_path_buf();
+        let data_path = data.to_path_buf();
         let mut child = Some(child);
         // Set when Xray dies while the routes are installed (a connected session).
         let mut restore_routes = false;
@@ -1241,4 +1292,48 @@ async fn run_session<P: AsyncRead + AsyncWrite + Unpin>(
         let _ = pipe.write_u8(1).await;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod runtime_cache_tests {
+    use super::*;
+
+    fn request() -> StartRequest {
+        StartRequest {
+            tunnel: StartTunnel {
+                core_version: crate::xray::bundle::VERSION.into(),
+                repository: Repository::default(),
+                selected: "first".into(),
+                proxy_port: 10808,
+                metrics_port: 10809,
+            },
+            geo: crate::xray::geo::GeoDatabaseMetadata {
+                version: "test".into(),
+                source: "fixture".into(),
+                updated_at: 0,
+                geoip_sha256: "ip".into(),
+                geosite_sha256: "site".into(),
+                generation: None,
+            },
+            standby: true,
+        }
+    }
+
+    #[test]
+    fn runtime_cache_ignores_session_selection_but_invalidates_changed_assets() {
+        let mut request = request();
+        let key = RuntimeKey::from_request(&request);
+        request.tunnel.selected = "another-server".into();
+        request.tunnel.proxy_port = 20000;
+        request.tunnel.repository.settings.dns_server = "system".into();
+        assert_eq!(RuntimeKey::from_request(&request), key);
+        request.geo.geosite_sha256 = "new-site".into();
+        assert_ne!(RuntimeKey::from_request(&request), key);
+        request.geo.geosite_sha256 = "site".into();
+        request.geo.geoip_sha256 = "new-ip".into();
+        assert_ne!(RuntimeKey::from_request(&request), key);
+        request.geo.geoip_sha256 = "ip".into();
+        request.tunnel.core_version = "99.0.0".into();
+        assert_ne!(RuntimeKey::from_request(&request), key);
+    }
 }

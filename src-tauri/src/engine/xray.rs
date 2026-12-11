@@ -1477,6 +1477,9 @@ impl CoreBackend for XrayBackend {
             .then_some((s.proxy_port, s.metrics_port));
             #[cfg(not(any(windows, target_os = "macos")))]
             let kept: Option<(u16, u16)> = None;
+            // Probes must not take these ports while a staged TUN core is still
+            // loading its databases. A retry used to pay the whole startup twice.
+            let _startup = super::CORE_STARTUP.lock().await;
             let (mut proxy_port, mut metrics_port) = if reuse {
                 (s.proxy_port, s.metrics_port)
             } else if let Some(ports) = kept {
@@ -1635,6 +1638,7 @@ impl CoreBackend for XrayBackend {
                         return Ok(());
                     }
                     HelperPlan::Reload => {
+                        let _startup = super::CORE_STARTUP.lock().await;
                         let (proxy_port, metrics_port) = ports()?;
                         let repository = stripped(repo);
                         let request = crate::platform::helper::StartTunnel {
@@ -1664,6 +1668,7 @@ impl CoreBackend for XrayBackend {
                         return Ok(());
                     }
                     HelperPlan::Launch => {
+                        let _startup = super::CORE_STARTUP.lock().await;
                         if s.helper.is_some() {
                             stop(s).await?;
                         }

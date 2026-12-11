@@ -14,14 +14,16 @@ use crate::platform::{kill_switch::TUNNEL_V4, kill_switch_scope::lower};
 use std::{
     collections::{HashMap, HashSet},
     net::{IpAddr, Ipv4Addr},
-    os::windows::process::CommandExt,
     path::{Path, PathBuf},
     sync::{Mutex, OnceLock},
     time::{Duration, Instant},
 };
 use tokio::sync::{watch, Notify};
 use windows_sys::Win32::{
-    Foundation::{CloseHandle, ERROR_BUFFER_OVERFLOW, FILETIME, HANDLE, INVALID_HANDLE_VALUE, NO_ERROR},
+    Foundation::{
+        CloseHandle, GetLastError, ERROR_BUFFER_OVERFLOW, ERROR_INVALID_PARAMETER, FILETIME,
+        HANDLE, INVALID_HANDLE_VALUE, NO_ERROR,
+    },
     NetworkManagement::{
         IpHelper::{
             CancelMibChangeNotify2, GetAdaptersAddresses, NotifyIpInterfaceChange,
@@ -39,7 +41,7 @@ use windows_sys::Win32::{
         },
         LibraryLoader::{GetModuleHandleW, GetProcAddress},
         Threading::{
-            GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, CREATE_NO_WINDOW,
+            GetProcessTimes, OpenProcess, QueryFullProcessImageNameW,
             PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SUSPEND_RESUME,
         },
     },
@@ -136,6 +138,7 @@ struct GeoCache {
 
 struct Runtime {
     state: GuardState,
+    revision: u64,
     /// Processes we suspended: `pid -> creation_time` (prevents PID-reuse bugs
     /// and prevents double-suspending with `NtSuspendProcess`).
     frozen: HashMap<u32, u64>,
@@ -148,6 +151,7 @@ impl Default for Runtime {
     fn default() -> Self {
         Self {
             state: GuardState::default(),
+            revision: 0,
             frozen: HashMap::new(),
             verdict: Verdict::Off,
             country: None,
@@ -158,6 +162,9 @@ impl Default for Runtime {
 
 static RUNTIME: OnceLock<Mutex<Runtime>> = OnceLock::new();
 static WAKE: OnceLock<Notify> = OnceLock::new();
+// Every OS enforcement operation and configuration change takes this lock.
+// A watchdog result may be stale after an await; it checks revision under it.
+static ENFORCEMENT: Mutex<()> = Mutex::new(());
 
 fn runtime() -> &'static Mutex<Runtime> {
     RUNTIME.get_or_init(|| Mutex::new(Runtime::default()))
@@ -201,6 +208,7 @@ fn state_path() -> Option<PathBuf> {
     Some(program_data()?.join(STATE_DIR).join(STATE_FILE))
 }
 
+#[cfg(test)]
 fn load_state_from(path: &Path) -> GuardState {
     let Ok(bytes) = std::fs::read(path) else {
         return GuardState::default();
@@ -208,6 +216,7 @@ fn load_state_from(path: &Path) -> GuardState {
     serde_json::from_slice(&bytes).unwrap_or_default()
 }
 
+#[cfg(test)]
 fn save_state_to(path: &Path, state: &GuardState) {
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
@@ -222,10 +231,51 @@ fn save_state_to(path: &Path, state: &GuardState) {
     }
 }
 
-fn save_persisted(state: &GuardState) {
-    if let Some(path) = state_path() {
-        save_state_to(&path, state);
+fn load_persisted() -> std::result::Result<GuardState, ()> {
+    let result = (|| {
+        let path =
+            state_path().ok_or_else(|| std::io::Error::other("ProgramData is unavailable"))?;
+        let bytes = super::guard_store::Store::open(path)?.load()?;
+        if bytes.is_empty() {
+            return Ok(GuardState::default());
+        }
+        let mut state: GuardState =
+            serde_json::from_slice(&bytes).map_err(std::io::Error::other)?;
+        let protected: Vec<PathBuf> = std::env::current_exe().into_iter().collect();
+        state.config.apps = super::kill_switch::validate(
+            &state.config.apps,
+            super::kill_switch::windows_directory().as_deref(),
+            &protected,
+        )
+        .map_err(|_| std::io::Error::other("Invalid persisted guard targets"))?;
+        // Failed removals can outlive several successive lists of MAX_APPS.
+        // Validate every path without discarding that recovery history.
+        let windows = super::kill_switch::windows_directory();
+        let mut locked = Vec::new();
+        for batch in state.locked_files.chunks(super::kill_switch::MAX_APPS) {
+            locked.extend(
+                super::kill_switch::validate(batch, windows.as_deref(), &protected)
+                    .map_err(|_| std::io::Error::other("Invalid persisted recovery targets"))?,
+            );
+        }
+        state.locked_files = locked;
+        state.config.blocked_countries = normalize_countries(&state.config.blocked_countries);
+        Ok::<_, std::io::Error>(state)
+    })();
+    result.map_err(|error| log::error!("Guard state could not be loaded: {error}"))
+}
+
+fn save_persisted(state: &GuardState) -> bool {
+    let result = (|| {
+        let path =
+            state_path().ok_or_else(|| std::io::Error::other("ProgramData is unavailable"))?;
+        let bytes = serde_json::to_vec_pretty(state).map_err(std::io::Error::other)?;
+        super::guard_store::Store::open(path)?.save(&bytes)
+    })();
+    if let Err(error) = &result {
+        log::error!("Guard state could not be saved: {error}");
     }
+    result.is_ok()
 }
 
 // Kernel interface-change notification ---------------------------------------
@@ -299,25 +349,9 @@ fn nt_api() -> &'static NtProcessApi {
     })
 }
 
-fn suspend_pid(pid: u32) -> bool {
-    let Some(func) = nt_api().suspend else {
-        return false;
-    };
-    unsafe {
-        let handle = OpenProcess(PROCESS_SUSPEND_RESUME, 0, pid);
-        if handle.is_null() {
-            return false;
-        }
-        let status = func(handle);
-        CloseHandle(handle);
-        status == 0
-    }
-}
-
-/// Resume `pid` only if it is still the same process instance (`created` matches),
-/// without scanning all processes in the system.
-fn resume_pid_checked(pid: u32, expected_created: u64) -> bool {
-    let Some(func) = nt_api().resume else {
+fn change_process_checked(pid: u32, expected_created: u64, resume: bool) -> bool {
+    let api = nt_api();
+    let Some(func) = (if resume { api.resume } else { api.suspend }) else {
         return false;
     };
     unsafe {
@@ -327,16 +361,37 @@ fn resume_pid_checked(pid: u32, expected_created: u64) -> bool {
             pid,
         );
         if handle.is_null() {
-            return false;
+            // A process that has exited needs no resume; access failures do.
+            return resume && GetLastError() == ERROR_INVALID_PARAMETER;
         }
         let mut times = [FILETIME::default(); 4];
         let [created, exited, kernel, user] = &mut times;
-        let same = GetProcessTimes(handle, created, exited, kernel, user) != 0
-            && ((u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime))
-                == expected_created;
-        let resumed = same && func(handle) == 0;
+        let queried = GetProcessTimes(handle, created, exited, kernel, user) != 0;
+        let same = ((u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime))
+            == expected_created;
+        let completed = queried && if same { func(handle) == 0 } else { resume };
         CloseHandle(handle);
-        resumed
+        completed
+    }
+}
+
+fn resume_pid_checked(pid: u32, expected_created: u64) -> bool {
+    change_process_checked(pid, expected_created, true)
+}
+
+fn process_finished(pid: u32, expected_created: u64) -> bool {
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            return GetLastError() == ERROR_INVALID_PARAMETER;
+        }
+        let mut times = [FILETIME::default(); 4];
+        let [created, exited, kernel, user] = &mut times;
+        let finished = GetProcessTimes(handle, created, exited, kernel, user) != 0
+            && ((u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime))
+                != expected_created;
+        CloseHandle(handle);
+        finished
     }
 }
 
@@ -370,7 +425,10 @@ fn query_pid_info(pid: u32) -> Option<(String, u64)> {
 
 /// Fast process scan: pre-filters by `PROCESSENTRY32W.szExeFile` before opening
 /// any process handle or querying full paths.
-fn matching_processes(target_paths: &HashSet<String>, target_names: &HashSet<String>) -> Vec<(u32, u64, String)> {
+fn matching_processes(
+    target_paths: &HashSet<String>,
+    target_names: &HashSet<String>,
+) -> Vec<(u32, u64, String)> {
     let own_pid = std::process::id();
     let mut found = Vec::new();
     unsafe {
@@ -403,36 +461,6 @@ fn matching_processes(target_paths: &HashSet<String>, target_names: &HashSet<Str
         CloseHandle(snapshot);
     }
     found
-}
-
-// Launch lock via icacls.exe -------------------------------------------------
-
-fn icacls_exe() -> PathBuf {
-    crate::platform::kill_switch::windows_directory()
-        .map(|win| win.join("System32").join("icacls.exe"))
-        .unwrap_or_else(|| PathBuf::from(r"C:\Windows\System32\icacls.exe"))
-}
-
-fn icacls_deny_execute(path: &str) -> bool {
-    if !Path::new(path).is_file() {
-        return false;
-    }
-    std::process::Command::new(icacls_exe())
-        .args([path, "/deny", "*S-1-1-0:(X)"])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .is_ok_and(|out| out.status.success())
-}
-
-fn icacls_remove_deny(path: &str) -> bool {
-    if !Path::new(path).is_file() {
-        return true;
-    }
-    std::process::Command::new(icacls_exe())
-        .args([path, "/remove:d", "*S-1-1-0"])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .is_ok_and(|out| out.status.success())
 }
 
 // Tunnel & Geo-check ---------------------------------------------------------
@@ -589,26 +617,30 @@ fn next_sleep(verdict: Verdict, config: &GuardConfig) -> Option<Duration> {
 // Enforcement helpers --------------------------------------------------------
 
 fn apply_block(targets: &[String], freeze: bool, lock: bool) {
-    // 1. Launch lock: persist paths BEFORE calling icacls.
+    // 1. Launch lock: persist paths BEFORE adding an execute deny.
     if lock {
         let to_lock: Vec<String> = {
             let mut rt = runtime().lock().unwrap_or_else(|e| e.into_inner());
             let already: HashSet<String> = rt.state.locked_files.iter().map(|p| lower(p)).collect();
-            let new_files: Vec<String> = targets
+            let mut new_files: Vec<String> = targets
                 .iter()
-                .filter(|p| !already.contains(&lower(p)) && Path::new(p).is_file())
+                .filter(|p| !already.contains(&lower(p)) && super::guard_acl::can_lock(p))
                 .cloned()
                 .collect();
             if !new_files.is_empty() {
+                let before = rt.state.locked_files.len();
                 rt.state.locked_files.extend(new_files.iter().cloned());
-                save_persisted(&rt.state);
+                if !save_persisted(&rt.state) {
+                    rt.state.locked_files.truncate(before);
+                    new_files.clear();
+                }
             }
             new_files
         };
         if !to_lock.is_empty() {
             let mut failed = HashSet::new();
             for path in &to_lock {
-                if !icacls_deny_execute(path) {
+                if !super::guard_acl::deny_execute(path) {
                     failed.insert(lower(path));
                 }
             }
@@ -635,12 +667,14 @@ fn apply_block(targets: &[String], freeze: bool, lock: bool) {
         let matched = matching_processes(&target_paths, &target_names);
         let alive: HashSet<(u32, u64)> = matched.iter().map(|(pid, c, _)| (*pid, *c)).collect();
         let mut rt = runtime().lock().unwrap_or_else(|e| e.into_inner());
-        rt.frozen.retain(|pid, created| alive.contains(&(*pid, *created)));
+        rt.frozen.retain(|pid, created| {
+            alive.contains(&(*pid, *created)) || !process_finished(*pid, *created)
+        });
         for (pid, created, path) in matched {
             if rt.frozen.get(&pid) == Some(&created) {
                 continue;
             }
-            if suspend_pid(pid) {
+            if change_process_checked(pid, created, false) {
                 log::info!("Kill switch guard froze PID {pid} ({path})");
                 rt.frozen.insert(pid, created);
             }
@@ -650,10 +684,23 @@ fn apply_block(targets: &[String], freeze: bool, lock: bool) {
     }
 }
 
-fn unlock_paths(paths: &[String]) {
-    for path in paths {
-        let _ = icacls_remove_deny(path);
-    }
+fn unlock_paths_with(paths: &[String], mut unlock: impl FnMut(&str) -> bool) -> Vec<String> {
+    paths.iter().filter(|path| !unlock(path)).cloned().collect()
+}
+
+/// Keep failed paths until Windows actually removes the launch deny.
+fn unlock_paths(paths: &[String]) -> bool {
+    let failed: HashSet<String> = unlock_paths_with(paths, super::guard_acl::remove_execute_deny)
+        .iter()
+        .map(|path| lower(path))
+        .collect();
+    let attempted: HashSet<String> = paths.iter().map(|path| lower(path)).collect();
+    let mut rt = runtime().lock().unwrap_or_else(|e| e.into_inner());
+    rt.state
+        .locked_files
+        .retain(|path| !attempted.contains(&lower(path)) || failed.contains(&lower(path)));
+    let saved = save_persisted(&rt.state);
+    failed.is_empty() && saved
 }
 
 fn unlock_all_locked() {
@@ -664,19 +711,24 @@ fn unlock_all_locked() {
     if locked.is_empty() {
         return;
     }
-    unlock_paths(&locked);
-    let mut rt = runtime().lock().unwrap_or_else(|e| e.into_inner());
-    rt.state.locked_files.clear();
-    save_persisted(&rt.state);
+    let _ = unlock_paths(&locked);
 }
 
 fn resume_all_frozen() {
     let frozen: Vec<(u32, u64)> = {
-        let mut rt = runtime().lock().unwrap_or_else(|e| e.into_inner());
-        rt.frozen.drain().collect()
+        let rt = runtime().lock().unwrap_or_else(|e| e.into_inner());
+        rt.frozen
+            .iter()
+            .map(|(&pid, &created)| (pid, created))
+            .collect()
     };
     for (pid, created) in frozen {
         if resume_pid_checked(pid, created) {
+            runtime()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .frozen
+                .remove(&pid);
             log::info!("Kill switch guard resumed PID {pid}");
         }
     }
@@ -686,20 +738,16 @@ fn resume_all_frozen() {
 fn release_removed(new_targets: &[String]) {
     let keep: HashSet<String> = new_targets.iter().map(|p| lower(p)).collect();
     let removed_locks: Vec<String> = {
-        let mut rt = runtime().lock().unwrap_or_else(|e| e.into_inner());
-        let (stay, gone): (Vec<_>, Vec<_>) = rt
-            .state
+        let rt = runtime().lock().unwrap_or_else(|e| e.into_inner());
+        rt.state
             .locked_files
-            .drain(..)
-            .partition(|p| keep.contains(&lower(p)));
-        rt.state.locked_files = stay;
-        if !gone.is_empty() {
-            save_persisted(&rt.state);
-        }
-        gone
+            .iter()
+            .filter(|path| !keep.contains(&lower(path)))
+            .cloned()
+            .collect()
     };
     if !removed_locks.is_empty() {
-        unlock_paths(&removed_locks);
+        let _ = unlock_paths(&removed_locks);
     }
 
     let snapshot: Vec<(u32, u64)> = {
@@ -713,12 +761,16 @@ fn release_removed(new_targets: &[String]) {
     for (pid, created) in snapshot {
         match query_pid_info(pid) {
             Some((path, cur_created)) if cur_created == created => {
-                if !keep.contains(&lower(&path)) {
-                    let _ = resume_pid_checked(pid, created);
+                if !keep.contains(&lower(&path)) && resume_pid_checked(pid, created) {
                     to_remove.push(pid);
                 }
             }
-            _ => to_remove.push(pid),
+            Some(_) => to_remove.push(pid),
+            None => {
+                if resume_pid_checked(pid, created) {
+                    to_remove.push(pid);
+                }
+            }
         }
     }
     if !to_remove.is_empty() {
@@ -734,39 +786,44 @@ fn release_removed(new_targets: &[String]) {
 /// Whether the guard watchdog requires the service to stay running.
 pub fn is_active() -> bool {
     let rt = runtime().lock().unwrap_or_else(|e| e.into_inner());
-    rt.state.config.is_active()
+    rt.state.config.is_active() || !rt.state.locked_files.is_empty() || !rt.frozen.is_empty()
 }
 
 /// Load persisted guard state from disk (called when the service starts).
 pub fn init_from_disk() {
-    let loaded = state_path().map(|p| load_state_from(&p)).unwrap_or_default();
+    let _enforcement = ENFORCEMENT.lock().unwrap_or_else(|e| e.into_inner());
+    let loaded = load_persisted().unwrap_or_default();
     let mut rt = runtime().lock().unwrap_or_else(|e| e.into_inner());
     rt.state = loaded;
+    rt.revision = rt.revision.wrapping_add(1);
     if !rt.state.config.is_active() {
         rt.verdict = Verdict::Off;
     }
 }
 
 /// Update guard configuration from an IPC request.
-pub fn update(mut config: GuardConfig) {
+pub fn update(mut config: GuardConfig) -> bool {
+    let _enforcement = ENFORCEMENT.lock().unwrap_or_else(|e| e.into_inner());
     config.blocked_countries = normalize_countries(&config.blocked_countries);
-    let was_active = {
+    {
         let mut rt = runtime().lock().unwrap_or_else(|e| e.into_inner());
-        let prev = rt.state.config.is_active();
+        rt.revision = rt.revision.wrapping_add(1);
+        let previous = rt.state.config.clone();
         rt.state.config = config.clone();
-        save_persisted(&rt.state);
+        if !save_persisted(&rt.state) {
+            rt.state.config = previous;
+            wake().notify_one();
+            return false;
+        }
         if !config.is_active() {
             rt.verdict = Verdict::Off;
             rt.country = None;
             rt.geo = GeoCache::default();
         }
-        prev
-    };
+    }
     if !config.is_active() {
-        if was_active {
-            unlock_all_locked();
-            resume_all_frozen();
-        }
+        unlock_all_locked();
+        resume_all_frozen();
     } else {
         release_removed(&config.apps);
         if !config.block_launch {
@@ -777,6 +834,7 @@ pub fn update(mut config: GuardConfig) {
         }
     }
     wake().notify_one();
+    true
 }
 
 /// Current live snapshot for the Lumen UI.
@@ -792,14 +850,12 @@ pub fn snapshot() -> GuardSnapshot {
 
 /// Immediately unlock every locked file, resume every frozen process, and clear
 /// the guard config. Safe to call even outside the service (e.g. uninstaller).
-pub fn emergency_unlock() {
-    let disk_state = state_path().map(|p| load_state_from(&p)).unwrap_or_default();
+pub fn emergency_unlock() -> bool {
+    let _enforcement = ENFORCEMENT.lock().unwrap_or_else(|e| e.into_inner());
+    let loaded = load_persisted();
+    let trusted_disk = loaded.is_ok();
+    let disk_state = loaded.unwrap_or_default();
     let mut to_unlock = disk_state.locked_files;
-    for app in &disk_state.config.apps {
-        if !to_unlock.iter().any(|p| lower(p) == lower(app)) {
-            to_unlock.push(app.clone());
-        }
-    }
     {
         let mut rt = runtime().lock().unwrap_or_else(|e| e.into_inner());
         for locked in &rt.state.locked_files {
@@ -807,15 +863,27 @@ pub fn emergency_unlock() {
                 to_unlock.push(locked.clone());
             }
         }
-        rt.state = GuardState::default();
+        rt.revision = rt.revision.wrapping_add(1);
+        rt.state.config = GuardConfig::default();
+        rt.state.locked_files = to_unlock.clone();
         rt.verdict = Verdict::Off;
         rt.country = None;
         rt.geo = GeoCache::default();
         save_persisted(&rt.state);
     }
-    unlock_paths(&to_unlock);
+    let unlocked = unlock_paths(&to_unlock);
     resume_all_frozen();
     wake().notify_one();
+    trusted_disk && unlocked && !is_active()
+}
+
+fn resume_on_stop() {
+    let _enforcement = ENFORCEMENT.lock().unwrap_or_else(|e| e.into_inner());
+    {
+        let mut rt = runtime().lock().unwrap_or_else(|e| e.into_inner());
+        rt.revision = rt.revision.wrapping_add(1);
+    }
+    resume_all_frozen();
 }
 
 /// Background watchdog task spawned inside `service::serve`.
@@ -827,8 +895,8 @@ pub async fn run_watchdog(mut stop: watch::Receiver<bool>) {
         match sleep_for {
             Some(duration) => {
                 tokio::select! {
-                    _ = stop.wait_for(|s| *s) => {
-                        resume_all_frozen();
+                    _ = async { let _ = stop.wait_for(|s| *s).await; } => {
+                        let _ = tokio::task::spawn_blocking(resume_on_stop).await;
                         break;
                     }
                     _ = wake().notified() => {}
@@ -839,8 +907,8 @@ pub async fn run_watchdog(mut stop: watch::Receiver<bool>) {
             // enabled or service stops.
             None => {
                 tokio::select! {
-                    _ = stop.wait_for(|s| *s) => {
-                        resume_all_frozen();
+                    _ = async { let _ = stop.wait_for(|s| *s).await; } => {
+                        let _ = tokio::task::spawn_blocking(resume_on_stop).await;
                         break;
                     }
                     _ = wake().notified() => {}
@@ -850,19 +918,51 @@ pub async fn run_watchdog(mut stop: watch::Receiver<bool>) {
     }
 }
 
+async fn enforce(
+    revision: u64,
+    config: GuardConfig,
+    verdict: Verdict,
+    country: Option<String>,
+) -> Option<Duration> {
+    tokio::task::spawn_blocking(move || {
+        let _enforcement = ENFORCEMENT.lock().unwrap_or_else(|e| e.into_inner());
+        {
+            let mut rt = runtime().lock().unwrap_or_else(|e| e.into_inner());
+            if rt.revision != revision {
+                return Some(Duration::ZERO);
+            }
+            rt.verdict = verdict;
+            rt.country = country;
+            if verdict == Verdict::Off {
+                rt.geo = GeoCache::default();
+            }
+        }
+        match verdict {
+            Verdict::Off | Verdict::Allowed => {
+                unlock_all_locked();
+                resume_all_frozen();
+            }
+            Verdict::Checking | Verdict::Blocked => {
+                apply_block(&config.apps, config.freeze_processes, config.block_launch)
+            }
+        }
+        if verdict == Verdict::Off && is_active() {
+            Some(BLOCKED_LOCKED_INTERVAL)
+        } else {
+            next_sleep(verdict, &config)
+        }
+    })
+    .await
+    .unwrap_or(Some(CHECKING_INTERVAL))
+}
+
 async fn step() -> Option<Duration> {
-    let config = {
+    let (config, revision) = {
         let rt = runtime().lock().unwrap_or_else(|e| e.into_inner());
-        rt.state.config.clone()
+        (rt.state.config.clone(), rt.revision)
     };
     if !config.is_active() {
-        unlock_all_locked();
-        resume_all_frozen();
-        let mut rt = runtime().lock().unwrap_or_else(|e| e.into_inner());
-        rt.verdict = Verdict::Off;
-        rt.country = None;
-        rt.geo = GeoCache::default();
-        return None;
+        return enforce(revision, config, Verdict::Off, None).await;
     }
 
     let tun_ip = tokio::task::spawn_blocking(tunnel_ipv4)
@@ -872,6 +972,9 @@ async fn step() -> Option<Duration> {
 
     let (geo_client, prev_country, geo_stale) = {
         let mut rt = runtime().lock().unwrap_or_else(|e| e.into_inner());
+        if rt.revision != revision {
+            return Some(Duration::ZERO);
+        }
         match tun_ip {
             None => {
                 // Drop cached HTTP client immediately when tunnel is down.
@@ -893,10 +996,7 @@ async fn step() -> Option<Duration> {
                         failing_since: None,
                     };
                 }
-                let due = rt
-                    .geo
-                    .checked_at
-                    .is_none_or(|t| t.elapsed() >= GEO_TTL)
+                let due = rt.geo.checked_at.is_none_or(|t| t.elapsed() >= GEO_TTL)
                     || rt.geo.country.is_none();
                 let stale = rt
                     .geo
@@ -919,6 +1019,9 @@ async fn step() -> Option<Duration> {
         match fetch_exit_country(&client).await {
             Some(code) => {
                 let mut rt = runtime().lock().unwrap_or_else(|e| e.into_inner());
+                if rt.revision != revision {
+                    return Some(Duration::ZERO);
+                }
                 if rt.geo.tunnel_ip == Some(ip) {
                     rt.geo.country = Some(code.clone());
                     rt.geo.checked_at = Some(Instant::now());
@@ -928,6 +1031,9 @@ async fn step() -> Option<Duration> {
             }
             None => {
                 let mut rt = runtime().lock().unwrap_or_else(|e| e.into_inner());
+                if rt.revision != revision {
+                    return Some(Duration::ZERO);
+                }
                 if rt.geo.tunnel_ip == Some(ip) {
                     let since = *rt.geo.failing_since.get_or_insert_with(Instant::now);
                     let stale = since.elapsed() >= GEO_STALE;
@@ -951,45 +1057,39 @@ async fn step() -> Option<Duration> {
         geo_stale,
     );
 
-    {
-        let mut rt = runtime().lock().unwrap_or_else(|e| e.into_inner());
-        rt.verdict = verdict;
-        rt.country = country;
-    }
-
-    match verdict {
-        Verdict::Allowed | Verdict::Off => {
-            let needs_release = {
-                let rt = runtime().lock().unwrap_or_else(|e| e.into_inner());
-                !rt.state.locked_files.is_empty() || !rt.frozen.is_empty()
-            };
-            if needs_release {
-                tokio::task::spawn_blocking(|| {
-                    unlock_all_locked();
-                    resume_all_frozen();
-                })
-                .await
-                .ok();
-            }
-        }
-        // Fail-closed: both `Checking` (before first valid country answer) and
-        // `Blocked` keep apps locked and frozen until a valid exit is confirmed.
-        Verdict::Checking | Verdict::Blocked => {
-            let apps = config.apps.clone();
-            let freeze = config.freeze_processes;
-            let lock = config.block_launch;
-            tokio::task::spawn_blocking(move || apply_block(&apps, freeze, lock))
-                .await
-                .ok();
-        }
-    }
-
-    next_sleep(verdict, &config)
+    enforce(revision, config, verdict, country).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_unlocks_remain_retryable() {
+        let paths = vec!["first.exe".into(), "retry.exe".into(), "last.exe".into()];
+        let failed = unlock_paths_with(&paths, |path| path != "retry.exe");
+        assert_eq!(failed, vec!["retry.exe"]);
+        assert!(unlock_paths_with(&failed, |_| true).is_empty());
+    }
+
+    #[tokio::test]
+    async fn stale_watchdog_work_cannot_publish_or_enforce() {
+        // No real process, file, network or global guard state is modified.
+        let stale = {
+            let rt = runtime().lock().unwrap_or_else(|e| e.into_inner());
+            rt.revision.wrapping_sub(1)
+        };
+        assert_eq!(
+            enforce(
+                stale,
+                GuardConfig::default(),
+                Verdict::Blocked,
+                Some("RU".into())
+            )
+            .await,
+            Some(Duration::ZERO)
+        );
+    }
 
     #[test]
     fn normalizes_country_codes() {
@@ -1048,7 +1148,7 @@ mod tests {
     #[test]
     fn adaptive_sleep_avoids_busy_polling() {
         let cfg = GuardConfig {
-            apps: vec![r"C:\Apps\Claude\claude.exe".into()],
+            apps: vec![r"C:\Apps\Example\example.exe".into()],
             freeze_processes: true,
             block_launch: true,
             geo_check: true,
@@ -1056,14 +1156,20 @@ mod tests {
         };
         assert_eq!(next_sleep(Verdict::Off, &cfg), None);
         assert_eq!(next_sleep(Verdict::Allowed, &cfg), Some(GEO_TTL));
-        assert_eq!(next_sleep(Verdict::Blocked, &cfg), Some(BLOCKED_LOCKED_INTERVAL));
+        assert_eq!(
+            next_sleep(Verdict::Blocked, &cfg),
+            Some(BLOCKED_LOCKED_INTERVAL)
+        );
 
         let no_geo = GuardConfig {
             geo_check: false,
             block_launch: false,
             ..cfg
         };
-        assert_eq!(next_sleep(Verdict::Allowed, &no_geo), Some(HEARTBEAT_INTERVAL));
+        assert_eq!(
+            next_sleep(Verdict::Allowed, &no_geo),
+            Some(HEARTBEAT_INTERVAL)
+        );
         assert_eq!(
             next_sleep(Verdict::Blocked, &no_geo),
             Some(BLOCKED_FREEZE_ONLY_INTERVAL)
@@ -1076,13 +1182,13 @@ mod tests {
         let file = dir.path().join("guard.json");
         let state = GuardState {
             config: GuardConfig {
-                apps: vec![r"C:\Apps\Claude\claude.exe".into()],
+                apps: vec![r"C:\Apps\Example\example.exe".into()],
                 freeze_processes: true,
                 block_launch: true,
                 geo_check: true,
                 blocked_countries: vec!["RU".into(), "CN".into()],
             },
-            locked_files: vec![r"C:\Apps\Claude\claude.exe".into()],
+            locked_files: vec![r"C:\Apps\Example\example.exe".into()],
         };
         save_state_to(&file, &state);
         assert_eq!(load_state_from(&file), state);

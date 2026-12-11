@@ -3,6 +3,7 @@
 	import { cubicOut } from 'svelte/easing';
 	import { fade, scale } from 'svelte/transition';
 	import { t } from '../lib/i18n';
+	import { isTopModal, trapFocus } from '../lib/actions/trapFocus';
 
 	interface Props {
 		title: string;
@@ -13,6 +14,7 @@
 
 	let { title, onClose, children, variant = 'panel' }: Props = $props();
 	let closeButton: HTMLButtonElement;
+	let panel: HTMLDivElement;
 
 	onMount(() => {
 		const previous = document.activeElement as HTMLElement | null;
@@ -21,6 +23,7 @@
 	});
 
 	function handleKeydown(event: KeyboardEvent) {
+		if (!isTopModal(panel)) return;
 		if (event.key === 'Escape') {
 			event.preventDefault();
 			onClose();
@@ -40,9 +43,12 @@
 	}}
 >
 	<div
+		bind:this={panel}
+		use:trapFocus
 		class="dialog-panel"
 		class:immersive={variant === 'immersive'}
 		role="dialog"
+		tabindex="-1"
 		aria-modal="true"
 		aria-labelledby="dialog-title"
 		transition:scale={{ start: 0.96, duration: 240, easing: cubicOut }}

@@ -21,6 +21,7 @@ pub struct AppState {
     pub recovery_running: std::sync::atomic::AtomicBool,
     pub recovery_attempts: Mutex<std::collections::VecDeque<std::time::Instant>>,
     pub connection_generation: std::sync::atomic::AtomicU64,
+    pub connection_changed: tokio::sync::Notify,
     pub server_quality:
         RwLock<std::collections::HashMap<String, crate::services::server_quality::Quality>>,
     pub subscription_client: Arc<crate::subscription::fetcher::SubscriptionClient>,
@@ -138,6 +139,7 @@ impl AppState {
             recovery_running: std::sync::atomic::AtomicBool::new(false),
             recovery_attempts: Mutex::new(Default::default()),
             connection_generation: std::sync::atomic::AtomicU64::new(0),
+            connection_changed: tokio::sync::Notify::new(),
             server_quality: RwLock::new(Default::default()),
             subscription_client,
             _instance: instance,

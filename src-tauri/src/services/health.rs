@@ -93,13 +93,25 @@ pub async fn verify(proxy_port: u16, tun: bool) -> Result<Option<String>> {
     #[cfg(windows)]
     crate::platform::network::verify_tunnel_routes()?;
     let system = client(None)?;
-    let (proxy_result, system_result) = tokio::join!(check_client(&proxy), check_client(&system));
-    let ip = proxy_result?;
-    if system_result.is_err() {
-        return Err(system_path_error(&system).await);
-    }
+    // Stop immediately when either required path is known to have failed;
+    // waiting for an unrelated slow probe only delayed retry/rollback.
+    let system_check = async {
+        match check_client(&system).await {
+            Ok(ip) => Ok(ip),
+            Err(_) => Err(system_path_error(&system).await),
+        }
+    };
+    let ip = required_paths(check_client(&proxy), system_check).await?;
     #[cfg(windows)]
     crate::platform::network::verify_tunnel_routes()?;
+    Ok(ip)
+}
+
+async fn required_paths(
+    proxy: impl std::future::Future<Output = Result<Option<String>>>,
+    system: impl std::future::Future<Output = Result<Option<String>>>,
+) -> Result<Option<String>> {
+    let (ip, _) = tokio::try_join!(proxy, system)?;
     Ok(ip)
 }
 
@@ -249,6 +261,27 @@ pub fn allow_recovery(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn required_paths_fail_fast_without_waiting_for_a_stalled_check() {
+        let proxy = async { Err(BackendError::new("SERVER_UNREACHABLE", "fixture")) };
+        let system = std::future::pending();
+        let error = tokio::time::timeout(Duration::from_secs(1), required_paths(proxy, system))
+            .await
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(error.code, "SERVER_UNREACHABLE");
+    }
+
+    #[tokio::test]
+    async fn required_paths_still_require_the_system_path_after_proxy_success() {
+        let proxy = async { Ok(Some("192.0.2.1".into())) };
+        let system = async { Err(BackendError::new("TUN_TRAFFIC_BLOCKED", "fixture")) };
+        assert_eq!(
+            required_paths(proxy, system).await.unwrap_err().code,
+            "TUN_TRAFFIC_BLOCKED"
+        );
+    }
     #[test]
     fn system_path_failure_names_the_failed_stage() {
         assert_eq!(system_path_failure(false, true).code, "TUN_TRAFFIC_BLOCKED");

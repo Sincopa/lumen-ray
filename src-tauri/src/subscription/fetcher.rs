@@ -22,6 +22,43 @@ pub struct FetchedSubscription {
     pub routing: Option<String>,
 }
 
+fn clean_source(source: &str) -> Result<&str> {
+    let source = source
+        .trim()
+        .trim_start_matches('\u{feff}')
+        .trim_matches(['"', '\'', '<', '>'])
+        .trim();
+    if source.len() > MAX_BYTES {
+        return Err(BackendError::invalid());
+    }
+    Ok(source)
+}
+
+/// The transport policy and the downloader must classify pasted input alike.
+/// Quoted links and links without a scheme still make a network request.
+pub fn subscription_url(source: &str) -> Result<Option<url::Url>> {
+    let source = clean_source(source)?;
+    let normalized;
+    let candidate = if !source.contains("://")
+        && !source.starts_with(['{', '['])
+        && !source.contains("proxies:")
+        && source.contains('.')
+        && source.contains('/')
+        && !source.contains(char::is_whitespace)
+    {
+        normalized = format!("https://{source}");
+        normalized.as_str()
+    } else {
+        source
+    };
+    if !candidate.starts_with("https://") && !candidate.starts_with("http://") {
+        return Ok(None);
+    }
+    url::Url::parse(candidate)
+        .map(Some)
+        .map_err(|_| BackendError::invalid())
+}
+
 pub fn header_value_to_string(val: &reqwest::header::HeaderValue) -> Option<String> {
     val.to_str()
         .ok()
@@ -288,43 +325,16 @@ impl SubscriptionClient {
 
     /// Fetches a subscription and its metadata, applying HWID headers and redirect privacy.
     pub async fn fetch_with_metadata(&self, source: &str) -> Result<FetchedSubscription> {
-        let source = source
-            .trim()
-            .trim_start_matches('\u{feff}')
-            .trim_matches(['"', '\'', '<', '>'])
-            .trim();
-
-        if source.len() > MAX_BYTES {
-            return Err(BackendError::invalid());
-        }
-
-        let normalized_source: String;
-        let url_candidate = if !source.contains("://")
-            && !source.starts_with(['{', '['])
-            && !source.contains("proxies:")
-            && source.contains('.')
-            && source.contains('/')
-            && !source.contains(' ')
-        {
-            normalized_source = format!("https://{source}");
-            normalized_source.as_str()
-        } else {
-            source
-        };
-
-        let is_http = url_candidate.starts_with("https://") || url_candidate.starts_with("http://");
-
+        let source = clean_source(source)?;
         // Pasted keys are not fetched, and they do not get device headers.
-        if !is_http {
+        let Some(initial_url) = subscription_url(source)? else {
             return Ok(FetchedSubscription {
                 body: source.to_owned(),
                 user_info: None,
                 suggested_name: None,
                 routing: None,
             });
-        }
-
-        let initial_url = url::Url::parse(url_candidate).map_err(|_| BackendError::invalid())?;
+        };
         let identity = self.identity_provider.get_identity()?;
 
         // Header injection and safety validation

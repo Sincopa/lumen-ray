@@ -357,7 +357,7 @@ struct Shared {
     active: AtomicUsize,
     last: std::sync::Mutex<Instant>,
     /// One tunnel session at a time: there is one LumenTun adapter.
-    turn: tokio::sync::Mutex<()>,
+    turn: tokio::sync::Mutex<Option<super::helper::SessionAssets>>,
     /// One kill switch change at a time.
     filters: tokio::sync::Mutex<()>,
 }
@@ -372,7 +372,7 @@ async fn serve(mut stop: watch::Receiver<bool>) {
         own,
         active: AtomicUsize::new(0),
         last: std::sync::Mutex::new(Instant::now()),
-        turn: tokio::sync::Mutex::new(()),
+        turn: tokio::sync::Mutex::new(None),
         filters: tokio::sync::Mutex::new(()),
     });
     let Ok(mut server) = create_pipe(true) else {
@@ -442,9 +442,11 @@ pub(super) fn set_auto_start(auto: bool) {
             return;
         };
         let name = wide(NAME);
-        let Ok(service) =
-            ServiceHandle::new(OpenServiceW(manager.0, name.as_ptr(), SERVICE_CHANGE_CONFIG))
-        else {
+        let Ok(service) = ServiceHandle::new(OpenServiceW(
+            manager.0,
+            name.as_ptr(),
+            SERVICE_CHANGE_CONFIG,
+        )) else {
             return;
         };
         let _ = ChangeServiceConfigW(
@@ -505,7 +507,8 @@ async fn accept(mut pipe: NamedPipeServer, shared: &Shared) {
         return;
     }
     if kind == KIND_KILL_SWITCH {
-        let Ok(_change) = tokio::time::timeout(Duration::from_secs(30), shared.filters.lock()).await
+        let Ok(_change) =
+            tokio::time::timeout(Duration::from_secs(30), shared.filters.lock()).await
         else {
             let _ = pipe.write_u8(BUSY).await;
             return;
@@ -520,7 +523,8 @@ async fn accept(mut pipe: NamedPipeServer, shared: &Shared) {
     if kind != KIND_TUNNEL {
         return;
     }
-    let Ok(_turn) = tokio::time::timeout(Duration::from_secs(30), shared.turn.lock()).await else {
+    let Ok(mut assets) = tokio::time::timeout(Duration::from_secs(30), shared.turn.lock()).await
+    else {
         let _ = pipe.write_u8(BUSY).await;
         return;
     };
@@ -530,7 +534,7 @@ async fn accept(mut pipe: NamedPipeServer, shared: &Shared) {
     super::helper_log::attach(&id, client);
     super::helper::set_runtime_base(image.parent().map(Path::to_path_buf));
     log::info!("Tunnel service session started");
-    let result = super::helper::serve_session(&mut pipe, started).await;
+    let result = super::helper::serve_session(&mut pipe, started, &mut assets).await;
     match &result {
         Ok(()) => log::info!(
             "Tunnel service session ended after {} s",
@@ -945,10 +949,6 @@ pub fn install() -> i32 {
 /// `--lumen-uninstall-service`, run elevated by the uninstaller. It also
 /// removes the kill switch filters, which only the service installs.
 pub fn uninstall() -> i32 {
-    super::kill_switch_guard::emergency_unlock();
-    if super::kill_switch::clear().is_err() {
-        log::warn!("Kill switch filters could not be removed");
-    }
     let result = (|| unsafe {
         let manager = ServiceHandle::new(OpenSCManagerW(
             std::ptr::null(),
@@ -956,15 +956,29 @@ pub fn uninstall() -> i32 {
             SC_MANAGER_ALL_ACCESS,
         ))?;
         let name = wide(NAME);
-        match ServiceHandle::new(OpenServiceW(manager.0, name.as_ptr(), SERVICE_ALL_ACCESS)) {
-            Ok(service) => {
-                let _ = stop_and_wait(&service);
-                if DeleteService(service.0) == 0 {
-                    return Err(GetLastError());
+        let service =
+            match ServiceHandle::new(OpenServiceW(manager.0, name.as_ptr(), SERVICE_ALL_ACCESS)) {
+                Ok(service) => {
+                    stop_and_wait(&service)?;
+                    Some(service)
                 }
+                Err(ERROR_SERVICE_DOES_NOT_EXIST) => None,
+                Err(error) => return Err(error),
+            };
+        // Stop the watchdog before recovering permissions: otherwise it can
+        // lock the files again between emergency unlock and service removal.
+        if !super::kill_switch_guard::emergency_unlock() {
+            log::warn!("Application guard recovery failed; keeping the service installed");
+            return Err(5);
+        }
+        if super::kill_switch::clear().is_err() {
+            log::warn!("Kill switch filters could not be removed");
+            return Err(5);
+        }
+        if let Some(service) = service {
+            if DeleteService(service.0) == 0 {
+                return Err(GetLastError());
             }
-            Err(ERROR_SERVICE_DOES_NOT_EXIST) => {}
-            Err(error) => return Err(error),
         }
         if let Some(directory) = program_files().map(|path| path.join(DIRECTORY)) {
             let deadline = Instant::now() + Duration::from_secs(15);

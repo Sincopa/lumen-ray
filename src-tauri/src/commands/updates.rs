@@ -223,13 +223,18 @@ pub async fn check_core_update(
 /// new one serves the next connection, so a launch never drops the VPN.
 #[cfg(not(target_os = "android"))]
 pub async fn update_core_in_background(state: &AppState) -> Result<Option<String>> {
-    let _guard = state.updates.lock().await;
     let current = state.core.read().await.clone();
     let Some(update) = updater::check(&version(&current)).await? else {
         return Ok(None);
     };
     let directory = state.data.join("core");
     let candidate = updater::prepare(&update.version, &directory).await?;
+    // Slow GitHub/CDN requests must not hold up a user connection. Only the
+    // local validation and activation participate in the maintenance transaction.
+    let _guard = state.updates.lock().await;
+    if !updater::newer(&update.version, &version(&state.core.read().await)) {
+        return Ok(None);
+    }
     let repo = state.repository.read().await.clone();
     if let Some(id) = &repo.selected_server_id {
         let config = crate::xray::config::build(
@@ -244,10 +249,6 @@ pub async fn update_core_in_background(state: &AppState) -> Result<Option<String
             &serde_json::to_vec(&config).map_err(|_| BackendError::invalid())?,
         )
         .await?;
-    }
-    // A manual update may have won the race while this one downloaded.
-    if !updater::newer(&update.version, &version(&state.core.read().await)) {
-        return Ok(None);
     }
     updater::activate(&directory, &update.version)?;
     *state.core.write().await = candidate;

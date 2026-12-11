@@ -48,6 +48,7 @@ export interface ConnectionSnapshot {
 export class ConnectionController {
 	private unsubscribe?: () => void;
 	private eventRevision = 0;
+	private lifetime = 0;
 	/**
 	 * Every connect, switch and cancel takes a ticket. Only the latest request
 	 * settles the screen: an earlier one that the backend superseded finishes
@@ -99,11 +100,17 @@ export class ConnectionController {
 		return { status, info, error: undefined };
 	}
 
-	private async reconcileAfterError(cause: unknown, target?: string) {
+	private async reconcileAfterError(
+		cause: unknown,
+		ticket: number,
+		target?: string,
+	) {
 		// An IPC timeout is an unknown outcome: reconcile before enabling another connect.
 		const error = cancelled(cause) ? null : errorCode(cause);
+		const revision = this.eventRevision;
 		try {
 			const snapshot = await this.readConnection();
+			if (ticket !== this.request || revision !== this.eventRevision) return;
 			const reported =
 				snapshot.error != null ? errorCode(snapshot.error) : null;
 			// The native session wins once it has connected. A client timeout must
@@ -125,17 +132,22 @@ export class ConnectionController {
 						: (reported ?? error),
 			});
 		} catch {
-			this.update({ status: 'error', info: null, error });
+			if (ticket === this.request && revision === this.eventRevision)
+				this.update({ status: 'error', info: null, error });
 		}
 	}
 
 	async initialize() {
+		const lifetime = ++this.lifetime;
+		let revision = this.eventRevision;
 		this.update({ status: 'initializing', busy: true, error: null });
 
 		try {
 			this.unsubscribe?.();
+			this.unsubscribe = undefined;
 			if (this.vpn.subscribe) {
-				this.unsubscribe = await this.vpn.subscribe((snapshot) => {
+				const unsubscribe = await this.vpn.subscribe((snapshot) => {
+					if (lifetime !== this.lifetime) return;
 					this.eventRevision++;
 					this.update({
 						status: snapshot.status,
@@ -144,27 +156,47 @@ export class ConnectionController {
 						error: snapshot.error ? errorCode(snapshot.error) : null,
 					});
 				});
+				if (lifetime !== this.lifetime) {
+					unsubscribe();
+					return;
+				}
+				this.unsubscribe = unsubscribe;
 			}
-			const revision = this.eventRevision;
+			revision = this.eventRevision;
 			const { status, info, error } = await this.readConnection();
-			if (revision === this.eventRevision)
+			if (lifetime === this.lifetime && revision === this.eventRevision)
 				this.update({ status, info, error: error ? errorCode(error) : null });
 		} catch (e) {
-			this.update({ status: 'error', error: errorCode(e) });
+			if (lifetime === this.lifetime && revision === this.eventRevision)
+				this.update({ status: 'error', error: errorCode(e) });
 		} finally {
-			this.update({
-				busy: pending.includes(this.current.status),
-			});
+			if (lifetime === this.lifetime)
+				this.update({ busy: pending.includes(this.current.status) });
 		}
+	}
+
+	dispose() {
+		this.lifetime++;
+		this.request++;
+		this.eventRevision++;
+		this.unsubscribe?.();
+		this.unsubscribe = undefined;
+		if (this.errorTimer) clearTimeout(this.errorTimer);
+		this.errorTimer = undefined;
 	}
 
 	/** Re-reads the native state, e.g. when Android brings Lumen back to the front. */
 	async refresh() {
 		if (this.current.busy) return;
 		const revision = this.eventRevision;
+		const ticket = this.request;
 		try {
 			const { status, info, error } = await this.readConnection();
-			if (revision === this.eventRevision && !this.current.busy)
+			if (
+				revision === this.eventRevision &&
+				ticket === this.request &&
+				!this.current.busy
+			)
 				this.update({ status, info, error: error ? errorCode(error) : null });
 		} catch {
 			/* The next state event corrects the screen. */
@@ -180,10 +212,13 @@ export class ConnectionController {
 		try {
 			await withTimeout(action(), this.timeoutMs);
 			if (ticket !== this.request) return;
+			const revision = this.eventRevision;
 			const { status, info } = await this.readConnection();
-			if (ticket === this.request) this.update({ status, info });
+			if (ticket === this.request && revision === this.eventRevision)
+				this.update({ status, info });
 		} catch (e) {
-			if (ticket === this.request) await this.reconcileAfterError(e, target);
+			if (ticket === this.request)
+				await this.reconcileAfterError(e, ticket, target);
 		} finally {
 			if (ticket === this.request)
 				this.update({ busy: pending.includes(this.current.status) });

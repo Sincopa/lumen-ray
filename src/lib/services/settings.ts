@@ -99,10 +99,10 @@ export function updateAppIcon(icon: string): Promise<void> {
 	writes = operation.catch(() => {});
 	return operation;
 }
-export async function updateNativeSettings(
+export function updateNativeSettings(
 	patch: Partial<Omit<NativeSettings, 'coreVersion'>>,
-) {
-	if (!runtime.isTauri) return;
+): Promise<void> {
+	if (!runtime.isTauri) return Promise.resolve();
 	const operation = writes.then(async () => {
 		await ready;
 		const settings = { ...current, ...patch };
@@ -129,7 +129,7 @@ export async function updateNativeSettings(
 		}
 	});
 	writes = operation.catch(() => {});
-	return writes;
+	return operation;
 }
 
 // A saved TUN mode would fail to connect where TUN is unavailable.
