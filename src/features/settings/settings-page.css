@@ -94,9 +94,8 @@
 	max-width: calc(100% - 112px);
 	line-height: 1.3;
 	text-box-trim: none;
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
+	overflow-wrap: anywhere;
+	white-space: normal;
 }
 /* The main page names the screen itself, at full white. */
 .settings-view .page-title.main-title {
@@ -187,9 +186,8 @@
 	font-family: var(--font-family-base);
 	font-size: 14px;
 	letter-spacing: -0.02em;
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
+	overflow-wrap: anywhere;
+	white-space: normal;
 }
 @media (hover: hover) and (pointer: fine) {
 	.settings-view

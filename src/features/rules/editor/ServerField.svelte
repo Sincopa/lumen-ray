@@ -71,7 +71,7 @@
 		background: #ffffff1a;
 	}
 	.server-name {
-		overflow: hidden;
-		text-overflow: ellipsis;
+		overflow-wrap: anywhere;
+		min-width: 0;
 	}
 </style>

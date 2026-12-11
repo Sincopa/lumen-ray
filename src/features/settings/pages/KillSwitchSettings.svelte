@@ -440,9 +440,8 @@
 	}
 	.ks-name,
 	.ks-path {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		overflow-wrap: anywhere;
+		white-space: normal;
 		font-family: var(--font-family-base);
 		letter-spacing: -0.02em;
 	}

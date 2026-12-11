@@ -2,7 +2,7 @@ import { shaderSettings } from '../../../lib/stores/shaderSettings.svelte';
 import { isAndroid } from '../../../lib/platform';
 import vsSource from './vertex.glsl?raw';
 import fsSource from './fragment.glsl?raw';
-import { shaderConfig } from './config';
+import { shaderConfig, shaderCenter } from './config';
 import { hex, lerp, smooth } from './math';
 import { createLightScene } from './scene';
 
@@ -247,12 +247,13 @@ export function createBackgroundRenderer(
 			);
 		}
 
-		scene.update(time, centerTime, rayTime, fadeTime);
+		const center = shaderCenter(canvas.width, canvas.height);
+		scene.update(time, centerTime, rayTime, fadeTime, center);
 
 		gl.useProgram(program);
 		gl.bindVertexArray(vao);
 		gl.uniform2f(uniforms.uResolution, canvas.width, canvas.height);
-		gl.uniform2f(uniforms.uCenter, config.centerX, config.centerY);
+		gl.uniform2f(uniforms.uCenter, center.x, center.y);
 		setFloat('uTime', time);
 		setFloat('uPlaying', colorMix);
 		gl.uniform4fv(uniforms.uNuclei, srcData);

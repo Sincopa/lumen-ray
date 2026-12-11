@@ -98,7 +98,9 @@
 		display: flex;
 		align-items: center;
 		gap: 16px;
-		flex-shrink: 0;
+		flex: 0 1 auto;
+		min-width: 0;
+		max-width: 56%;
 	}
 	.row-control {
 		display: inline-flex;
@@ -107,10 +109,11 @@
 	}
 	.server-pill {
 		display: flex;
+		text-align: left;
 		align-items: center;
 		gap: 6px;
-		height: 32px;
-		min-height: 0;
+		min-height: 32px;
+		min-width: 0;
 		background: var(--design-panel);
 		border: none;
 		outline: none;
@@ -138,7 +141,7 @@
 		gap: 12px;
 	}
 	.compact .server-pill {
-		height: 32px;
+		min-height: 32px;
 		padding: 4px 12px 4px 4px;
 	}
 	.compact .flag-sm,
@@ -151,17 +154,13 @@
 		line-height: 15.6px;
 		font-weight: 400;
 		color: #ffffffbf;
-		white-space: nowrap;
-		max-width: 80px;
-		overflow: hidden;
-		text-overflow: ellipsis;
+		min-width: 0;
+		overflow-wrap: anywhere;
+		white-space: normal;
 	}
 	@media (max-width: 350px) {
 		.rule-right {
 			gap: 6px;
-		}
-		.server-pill-name {
-			max-width: 58px;
 		}
 	}
 </style>

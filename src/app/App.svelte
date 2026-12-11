@@ -56,6 +56,7 @@
 			!!tabHeader.slots &&
 			!tabHeader.slots.hidden,
 	);
+	let tabHeaderHeight = $state(60);
 	// Screens slide toward where the new tab sits in the bar.
 	let tabDir = $derived(shell.direction(shell.currentTab, shell.prevTab));
 	// The header slides in with a tab that brings it, and only fades back on
@@ -162,12 +163,18 @@
 		<!-- The views stack in one fixed box: a tab change never moves the box,
 		     so the leaving screen stays exactly where it was (the face does not
 		     jump) while the next one slides in over it. -->
-		<div class="view-content">
+		<div
+			class="view-content"
+			style:--tab-header-space={showTabHeader
+				? `${tabHeaderHeight}px`
+				: undefined}
+		>
 			<!-- The tab header floats over the top of the views; views that use
 			     it start below it (--tab-header-space). -->
 			{#if showTabHeader}
 				<div
 					class="tab-header-host"
+					bind:clientHeight={tabHeaderHeight}
 					in:screen|global={{ dir: tabDir, distance: header.slide }}
 					out:screenOut|global={{ dir: tabDir, distance: 0 }}
 				>
@@ -326,11 +333,9 @@
 			var(--radius-window-bottom) var(--radius-window-bottom);
 		transition: background-color 0.3s ease;
 	}
-	/* Trim text to cap height. Edge and WebView2 support the same geometry.
-	   Ellipsis titles (.title-text, .sub-name) keep their line box: the clip
-	   would cut ascenders and descenders. */
+	/* Compact decorative metrics keep their cap geometry. Item names retain
+	   full line boxes so multiple lines and descenders have enough room. */
 	.design-screen :global(:is(.logo, .metric-label, .metric-val, .updated-time)),
-	.design-screen :global(.server-text > span),
 	.design-screen :global(.action-pill > span) {
 		text-box-trim: trim-both;
 		text-box-edge: cap alphabetic;

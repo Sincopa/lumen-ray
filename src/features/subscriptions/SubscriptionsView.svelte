@@ -381,7 +381,7 @@
 		justify-content: space-between;
 		align-items: center;
 		width: 100%;
-		height: 28px;
+		min-height: 28px;
 		gap: 8px;
 	}
 	.rename-wrap {
@@ -408,15 +408,15 @@
 		font-weight: 400;
 		line-height: 1.3;
 		letter-spacing: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		overflow-wrap: anywhere;
+		white-space: normal;
 	}
 	.dot {
 		display: inline-flex;
 		flex-shrink: 0;
 	}
 	.actions-group {
+		flex-shrink: 0;
 		display: flex;
 		align-items: center;
 		gap: 8px;

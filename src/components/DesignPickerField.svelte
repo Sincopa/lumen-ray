@@ -52,88 +52,76 @@
 <style>
 	.picker-field {
 		position: relative;
-		display: block;
+		display: flex;
+		flex-direction: column;
+		justify-content: center;
 		flex-shrink: 0;
 		width: 100%;
-		height: 60px;
-		padding: 0;
+		min-height: 60px;
+		padding: 10.8px 54px 10.8px 24px;
+		gap: 2px;
 		border: 0;
 		border-radius: 24px;
-		background-color: var(--design-panel);
+		background: var(--design-panel);
 		color: #fff;
-		-webkit-backdrop-filter: blur(25px);
 		backdrop-filter: blur(25px);
 		text-align: left;
 		box-sizing: border-box;
 		transition: background-color var(--field-duration) var(--ease-field);
 	}
-	/* A made choice lifts the pill from 2% to 5%. */
 	.picker-field.chosen {
-		background-color: var(--design-panel-open);
+		background: var(--design-panel-open);
+		gap: 2px;
 	}
 	@media (hover: hover) and (pointer: fine) {
 		.picker-field:hover {
-			background-color: #ffffff14;
+			background: #ffffff14;
 		}
 	}
-
-	/* Geist centers its caps in a 1.3em line, so each line box is placed by
-	   the center of its Figma cap box. Empty prompt: caps centered (y 25-35). */
 	.picker-label,
 	.picker-value {
-		position: absolute;
-		left: 24px;
-		right: 54px;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		min-width: 0;
+		width: 100%;
+		overflow-wrap: anywhere;
+		white-space: normal;
 	}
 	.picker-label {
-		top: 20.9px;
 		font-size: 14px;
 		line-height: 18.2px;
 		letter-spacing: -0.28px;
+		transform: translateY(10.1px);
 		transform-origin: left center;
 		transition:
 			transform var(--field-duration) var(--ease-field),
 			color var(--field-duration) var(--ease-field);
 	}
-	/* Chosen: 12px caption at 25%, caps at y 18-27 (15-24 beside media). */
 	.chosen .picker-label {
+		transform: scale(0.8571);
 		color: #ffffff40;
-		transform: translateY(-7.5px) scale(0.8571);
-	}
-	.with-media .picker-label {
-		transform: translate(32px, -10.5px) scale(0.8571);
 	}
 	.picker-value {
 		display: flex;
-		align-items: center;
-		gap: 6px;
-		color: #fff;
+		min-height: 18.2px;
 		opacity: 0;
 		transition: opacity var(--field-duration) var(--ease-field);
+		align-items: center;
+		gap: 6px;
 	}
 	.chosen .picker-value {
 		opacity: 1;
 	}
-	/* "17 Выбрано": 12px, caps at y 33-42. */
 	.sm .picker-value {
-		top: 29.7px;
 		font-size: 12px;
 		line-height: 15.6px;
 		letter-spacing: -0.24px;
 	}
-	/* A server name: 14px, caps at y 35-45, after the 32px media and a 10px gap. */
 	.md .picker-value {
-		top: 30.9px;
 		font-size: 14px;
 		line-height: 18.2px;
 	}
-	.with-media .picker-value {
-		left: 56px;
+	.with-media {
+		padding-left: 56px;
 	}
-
 	.picker-media {
 		position: absolute;
 		top: 14px;
@@ -148,10 +136,9 @@
 	.with-media .picker-media {
 		opacity: 1;
 	}
-
 	.picker-chevron {
 		position: absolute;
-		top: 18px;
+		top: calc(50% - 12px);
 		right: 18px;
 		width: 24px;
 		height: 24px;

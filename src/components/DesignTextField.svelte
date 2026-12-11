@@ -98,7 +98,7 @@
 		align-items: center;
 		gap: 6px;
 		width: 100%;
-		height: 60px;
+		min-height: 60px;
 		padding: 0 14px 0 24px;
 		border-radius: 24px;
 		/* 2% white empty. */
@@ -118,41 +118,36 @@
 		background-color: rgba(104, 44, 42, 0.3);
 	}
 
-	/* Geist centers its caps in a 1.3em line, so a line box centered on the
-	   Figma cap box lands on it: label caps at y 18-27, value caps at 33-43. */
 	.field-body {
 		position: relative;
 		flex: 1;
 		min-width: 0;
-		height: 100%;
+		display: flex;
+		flex-direction: column;
+		justify-content: center;
+		gap: 2px;
+		padding: 10.8px 0;
 	}
-	/* Laid out as the 14px prompt and shrunk into the caption, so the move
-	   between them is one transform, like the prototype's Smart Animate. */
 	.field-label {
-		position: absolute;
-		top: 20.9px;
-		left: 0;
-		right: 0;
-		overflow: hidden;
 		color: #fff;
 		font-size: 14px;
 		line-height: 18.2px;
 		letter-spacing: -0.28px;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		overflow-wrap: anywhere;
 		pointer-events: none;
-		transform: translateY(-7.5px) scale(0.8571);
+		transform: scale(0.8571);
 		transform-origin: left center;
 		transition:
 			transform var(--field-duration) var(--ease-field),
 			color var(--field-duration) var(--ease-field);
 	}
+
 	.filled .field-label {
 		color: #ffffff40;
 	}
 	.prompt .field-label {
 		color: #ffffff80;
-		transform: none;
+		transform: translateY(10.1px);
 	}
 	.prompt .text-input::placeholder {
 		color: transparent;
@@ -161,11 +156,15 @@
 		display: flex;
 		align-items: flex-start;
 		gap: 2px;
-		height: 100%;
+		min-height: 18.2px;
+		transition: opacity var(--field-duration) var(--ease-field);
+	}
+	.prompt .value-row {
+		opacity: 0;
 	}
 	.input-prefix {
 		flex-shrink: 0;
-		padding-top: 28.9px;
+		padding-top: 0;
 		color: #ffffff40;
 		font-size: 14px;
 		line-height: 18.2px;
@@ -177,7 +176,7 @@
 		flex: 1;
 		min-width: 0;
 		height: 100%;
-		padding: 28.9px 0 12.9px !important;
+		padding: 0 !important;
 		border: 0 !important;
 		border-radius: 0 !important;
 		background: transparent !important;

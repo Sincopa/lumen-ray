@@ -32,15 +32,14 @@
 <style>
 	.menu-item {
 		width: 100%;
-		height: 40px;
-		min-height: 0;
+		min-height: 40px;
 		border-radius: 16px;
 		background: transparent;
 		border: 0;
 		display: flex;
 		align-items: center;
 		gap: 6px;
-		padding: 0 10px 0 8px;
+		padding: 8px 10px 8px 8px;
 		text-align: left;
 		font-family: 'Satoshi', var(--font-family-base);
 		font-size: 12px;
@@ -88,8 +87,7 @@
 
 	.menu-item-label {
 		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		overflow-wrap: anywhere;
+		white-space: normal;
 	}
 </style>

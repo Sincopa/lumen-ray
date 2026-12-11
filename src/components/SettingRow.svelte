@@ -82,22 +82,25 @@
 		flex-direction: column;
 		gap: 4px;
 		min-width: 0;
+		flex: 1;
 	}
 
 	.label {
 		font-family: var(--font-family-base);
 		font-size: 14px;
+		line-height: 1.4;
 		font-weight: 400;
 		letter-spacing: -0.02em;
 		color: #ffffff;
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
+		overflow-wrap: anywhere;
+		white-space: normal;
 	}
 
 	.desc {
 		font-family: var(--font-family-base);
 		font-size: 12px;
+		line-height: 1.4;
+		overflow-wrap: anywhere;
 		color: rgba(255, 255, 255, 0.45);
 	}
 

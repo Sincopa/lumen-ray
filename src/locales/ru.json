@@ -347,6 +347,8 @@
 		"groupAddresses": "Адреса",
 		"groupAuto": "Авто",
 		"groupAutoDetails": "Автомаршрутизация",
+		"groupGeo": "GeoSite / GeoIP",
+		"groupApplications": "Приложения",
 		"groupExpand": "Показать: {name}",
 		"groupCollapse": "Скрыть: {name}",
 		"editTitle": "Настройка правила",

@@ -156,7 +156,7 @@
 		align-items: center;
 		gap: 12px;
 		width: 100%;
-		height: var(--design-tab-header-height);
+		min-height: var(--design-tab-header-height);
 	}
 	/* Coming back (search closed): the pills condense out of a blur while the
 	   field shrinks into the buttons' pill. */
@@ -164,7 +164,7 @@
 	.actions-pill {
 		display: flex;
 		align-items: center;
-		height: 100%;
+		min-height: var(--design-tab-header-height);
 		border-radius: 24px;
 		background: var(--design-panel);
 		-webkit-backdrop-filter: blur(25px);
@@ -178,20 +178,20 @@
 	.title-pill {
 		gap: 10px;
 		min-width: 0;
-		padding: 0 17px;
+		padding: 12px 17px;
 		font-size: 14px;
 		line-height: 1;
 	}
 	.title-text {
 		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		overflow-wrap: anywhere;
+		white-space: normal;
 		line-height: 1.3;
 	}
 	/* Figma "top button": the buttons rest at 50% and light up on hover. */
 	.actions-pill {
 		--icon-rest: 0.5;
+		align-self: center;
 		flex-shrink: 0;
 		padding: 0 8px;
 	}

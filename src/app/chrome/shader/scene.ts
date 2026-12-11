@@ -156,16 +156,15 @@ export function createLightScene() {
 		centerTime: number,
 		rayTime: number,
 		fadeTime: number,
+		center: { x: number; y: number },
 	) {
 		time = nextTime;
 		const t = centerTime,
 			rt = rayTime,
 			ft = fadeTime;
 		const cx =
-				config.centerX +
-				0.025 * Math.sin(t * 0.17) +
-				0.02 * Math.sin(t * 0.083),
-			cy = config.centerY + 0.045 * Math.sin(t * 0.14 + 0.3);
+				center.x + 0.025 * Math.sin(t * 0.17) + 0.02 * Math.sin(t * 0.083),
+			cy = center.y + 0.045 * Math.sin(t * 0.14 + 0.3);
 		const turn = 0.24 * Math.sin(t * 0.12),
 			cs = Math.cos(turn),
 			sn = Math.sin(turn);

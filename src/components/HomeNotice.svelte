@@ -47,7 +47,7 @@
 		align-items: center;
 		gap: 8px;
 		max-width: 100%;
-		height: 48px;
+		min-height: 48px;
 		padding: 8px 18px 8px 8px;
 		border-radius: 18px;
 		background: #00000026;
@@ -67,13 +67,12 @@
 	}
 	.notice-text {
 		min-width: 0;
-		overflow: hidden;
+		overflow-wrap: anywhere;
 		color: #fff;
 		font-size: 12px;
 		line-height: 15.6px;
 		letter-spacing: -0.2px;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		white-space: normal;
 	}
 	.has-action .notice-text {
 		margin-right: auto;

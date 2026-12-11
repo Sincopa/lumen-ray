@@ -388,7 +388,7 @@
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		height: 56px;
+		min-height: 56px;
 		flex-shrink: 0;
 		padding: 12px;
 		border-radius: 32px;
@@ -412,6 +412,7 @@
 	}
 
 	.process-left {
+		flex: 1;
 		display: flex;
 		align-items: center;
 		gap: 6px;
@@ -458,21 +459,20 @@
 		line-height: 18.2px;
 		letter-spacing: -0.28px;
 		color: #ffffff;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		overflow-wrap: anywhere;
+		white-space: normal;
 	}
 
 	.process-detail {
 		font-size: 12px;
 		line-height: 15.6px;
 		color: #ffffff80;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		overflow-wrap: anywhere;
+		white-space: normal;
 	}
 
 	.process-right {
+		flex-shrink: 0;
 		display: flex;
 		align-items: center;
 		justify-content: center;

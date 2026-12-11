@@ -456,7 +456,6 @@
 		transform-origin: top left;
 		width: 100%;
 		min-height: var(--design-row-height);
-		height: var(--design-row-height);
 		flex-shrink: 0;
 		display: flex;
 		gap: 6px;
@@ -496,7 +495,7 @@
 		flex: 1;
 		overflow-wrap: anywhere;
 		font-size: 14px;
-		line-height: 14px;
+		line-height: 1.35;
 	}
 	.protocol {
 		font-size: 10px;
@@ -525,11 +524,14 @@
 		gap: 12px;
 	}
 	.grid .server-row {
-		flex-direction: column;
-		align-items: flex-start;
-		justify-content: space-between;
-		height: 99px;
+		display: grid;
+		height: max-content;
+		grid-template-rows: auto auto;
+		align-content: start;
+		justify-content: stretch;
+		align-items: start;
 		min-height: 99px;
+		gap: 12px;
 		padding: 16px;
 		border-radius: 18px;
 		background-color: var(--design-panel);
@@ -538,21 +540,24 @@
 		background-color: rgb(112 243 100 / 0.07);
 	}
 	.grid .server-head {
+		display: grid;
+		grid-template-columns: 24px minmax(0, 1fr);
 		flex: 0 0 auto;
-		align-items: flex-end;
-		gap: 10px;
+		align-items: center;
+		gap: 8px;
 		width: 100%;
 	}
 	.grid .server-text {
-		gap: 7px;
+		display: contents;
 	}
 	.grid .server-name {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		grid-column: 1 / -1;
+		overflow-wrap: anywhere;
+		line-height: 1.35;
 	}
 	/* The dot follows the ping in a card; the ping is at 75% until chosen. */
 	.grid .ping {
+		justify-self: start;
 		flex-direction: row-reverse;
 		color: #ffffffbf;
 	}

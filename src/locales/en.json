@@ -347,6 +347,8 @@
 		"groupAddresses": "Addresses",
 		"groupAuto": "Auto",
 		"groupAutoDetails": "Automatic routing",
+		"groupGeo": "GeoSite / GeoIP",
+		"groupApplications": "Applications",
 		"groupExpand": "Show: {name}",
 		"groupCollapse": "Hide: {name}",
 		"editTitle": "Rule settings",

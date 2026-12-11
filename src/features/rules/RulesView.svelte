@@ -1,8 +1,6 @@
 <script lang="ts">
 	import ErrorNotice from '../../components/ErrorNotice.svelte';
-	import { onDestroy, onMount } from 'svelte';
-	import { runtime } from '../../lib/runtime';
-	import { getProcesses, getRuleIcons } from '../../lib/services/processes';
+	import { onDestroy } from 'svelte';
 	import { catalog } from '../../lib/services';
 	import { errorCode } from '../../lib/services/errors';
 	import { t } from '../../lib/i18n';
@@ -25,14 +23,7 @@
 		type RuleGroup,
 		type RuleListItem,
 	} from './ruleGroups';
-	import {
-		findRuleIcon,
-		registerRuleIcons,
-		ruleIconFor,
-		ruleMatcherOf,
-		formatRuleDisplayName,
-		persistentRuleIconCache,
-	} from './ruleDisplay';
+	import { ruleMatcherOf } from './ruleDisplay';
 	import { flip } from 'svelte/animate';
 	import {
 		screen,
@@ -130,57 +121,6 @@
 			$catalogStore.subscriptions.length > 0,
 		),
 	);
-
-	let processIcons = $state<Record<string, string>>({
-		...persistentRuleIconCache,
-	});
-
-	function registerIcons(newIcons: Record<string, string>) {
-		if (registerRuleIcons(newIcons)) {
-			processIcons = { ...persistentRuleIconCache };
-		}
-	}
-
-	onMount(() => {
-		if (runtime.isTauri) {
-			void getProcesses().then((items) => {
-				const map: Record<string, string> = {};
-				for (const item of items) {
-					if (item.icon) {
-						map[item.name] = item.icon;
-						if (item.detail) map[item.detail] = item.icon;
-					}
-				}
-				registerIcons(map);
-			});
-		}
-	});
-
-	$effect(() => {
-		if (!runtime.isTauri) return;
-		const appRules = $catalogStore.rules.filter(
-			(r) => ruleMatcherOf(r) === 'application',
-		);
-		// Local deduplication scratch space; it is never exposed as reactive state.
-		// eslint-disable-next-line svelte/prefer-svelte-reactivity
-		const needed = new Set<string>();
-		for (const r of appRules) {
-			if (!findRuleIcon(r.name, processIcons)) {
-				needed.add(r.name);
-				needed.add(formatRuleDisplayName(r.name));
-			}
-		}
-		if (needed.size > 0) {
-			void getRuleIcons(Array.from(needed)).then((icons) => {
-				registerIcons(icons);
-			});
-		}
-	});
-
-	function getRuleIcon(rule: Rule): string | null {
-		if (ruleMatcherOf(rule) !== 'application') return null;
-		return ruleIconFor(rule.name, processIcons);
-	}
 
 	/** What the rule row shows as its server; geo and catch-all rows get their own label. */
 	function serverLabel(
@@ -300,6 +240,8 @@
 		sites: 'rules.groupSites',
 		addresses: 'rules.groupAddresses',
 		auto: 'rules.groupAuto',
+		geo: 'rules.groupGeo',
+		applications: 'rules.groupApplications',
 	} as const;
 
 	function groupLabel(group: RuleGroup): string {
@@ -485,7 +427,6 @@
 				? subscriptionsById.get(rule.presetId.slice(13))?.name
 				: activeSub?.name}
 			serverName={serverLabel(rule, server, ruleSubscription?.name)}
-			ruleIcon={getRuleIcon(rule)}
 			onEdit={() => openRule(rule)}
 		/>
 		<RuleServerControls
@@ -765,7 +706,6 @@
 	/* Figma Component 23: a 48px row, 8px above and below the 32px content. */
 	.rule-row {
 		min-height: 48px;
-		height: 48px;
 		flex-shrink: 0;
 		border-radius: 32px;
 		padding: 8px 12px;
@@ -794,7 +734,6 @@
 		background: var(--design-panel);
 	}
 	.rule-group .rule-row {
-		height: 24px;
 		min-height: 24px;
 		padding: 0;
 		border-radius: 0;
@@ -810,7 +749,6 @@
 	}
 	/* Nested names sit 4px in from the header; each keeps its own route control. */
 	.rule-group .rule-row.nested {
-		height: 32px;
 		min-height: 32px;
 		padding-left: 4px;
 	}

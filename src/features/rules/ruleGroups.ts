@@ -2,8 +2,8 @@ import type { Rule } from '../../lib/services/catalog';
 
 /**
  * A provider can ship dozens of plain domain or address rules (one per site of a
- * list). The rules list folds them into one expandable row per subscription,
- * target and kind; geo, application and catch-all rules always keep their rows.
+ * list). Provider domains fold by subscription, target and kind. Shared
+ * categories collect geo, application and automatic rules across routes.
  */
 export const MIN_GROUP_SIZE = 3;
 
@@ -11,8 +11,8 @@ const SUBSCRIPTION_PRESET = 'subscription:';
 /** `presetId` of rules that automatic routing added (services::auto_routing). */
 export const AUTO_PRESET = 'auto';
 
-/** `auto`: what automatic routing found, one group per target, from the first rule. */
-export type RuleGroupKind = 'sites' | 'addresses' | 'auto';
+export type RuleGroupKind =
+	'sites' | 'addresses' | 'auto' | 'geo' | 'applications';
 
 export interface RuleGroup {
 	/** Stable across subscription refreshes, so an opened group stays open. */
@@ -39,16 +39,24 @@ export function isAddressRule(name: string): boolean {
 }
 
 function groupOf(rule: Rule): Omit<RuleGroup, 'rules'> | null {
+	const matcher = rule.matcher ?? (rule.isDomain ? 'domain' : 'application');
+	if (
+		matcher === 'geosite' ||
+		matcher === 'geoip' ||
+		matcher === 'application'
+	) {
+		const kind = matcher === 'application' ? 'applications' : 'geo';
+		return { key: kind, kind, subscriptionId: '', serverId: '' };
+	}
 	if (rule.presetId === AUTO_PRESET) {
 		return {
-			key: `${AUTO_PRESET}|${rule.serverId}`,
+			key: AUTO_PRESET,
 			kind: 'auto',
 			subscriptionId: '',
-			serverId: rule.serverId,
+			serverId: '',
 		};
 	}
 	if (!rule.presetId?.startsWith(SUBSCRIPTION_PRESET)) return null;
-	const matcher = rule.matcher ?? (rule.isDomain ? 'domain' : 'application');
 	if (matcher !== 'domain') return null;
 	const kind: RuleGroupKind = isAddressRule(rule.name) ? 'addresses' : 'sites';
 	const subscriptionId = rule.presetId.slice(SUBSCRIPTION_PRESET.length);
@@ -76,7 +84,10 @@ export function groupRules(rules: readonly Rule[]): RuleListItem[] {
 	for (const rule of rules) {
 		const key = groupOf(rule)?.key;
 		const group = key ? groups.get(key) : undefined;
-		const minimum = group?.kind === 'auto' ? 1 : MIN_GROUP_SIZE;
+		const minimum =
+			group?.kind === 'sites' || group?.kind === 'addresses'
+				? MIN_GROUP_SIZE
+				: 1;
 		if (!group || group.rules.length < minimum) {
 			items.push({ type: 'rule', rule });
 		} else if (!shown.has(group.key)) {
