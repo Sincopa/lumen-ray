@@ -221,7 +221,7 @@ jobs:
   # Runs next to Windows: neither build writes latest.json, publish does.
   release-macos:
     needs: draft
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     env:
       RUST_TEST_THREADS: '1'
       APPLE_SIGNING_IDENTITY: '-'
@@ -359,7 +359,7 @@ jobs:
         run: powershell -NoProfile -ExecutionPolicy Bypass -File src-tauri/build/ci-windows-signing.ps1 -Mode Cleanup
 
   verify-macos:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     env:
       RUST_TEST_THREADS: '1'
       APPLE_SIGNING_IDENTITY: '-'
