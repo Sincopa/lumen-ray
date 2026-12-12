@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="196" height="62" viewBox="0 0 196 62">
+  <title>Скачать Lumen для macOS</title>
+  <rect x="1" y="1" width="194" height="60" rx="15" fill="none" stroke="#505865"/>
+  <g fill="#f5f6f8">
+    <g transform="translate(19 19)"><path d="M17.4 0c.1 2.7-2.2 5.3-5 5.3C12.2 2.9 14.5.3 17.4 0ZM21 8.2c-4.1 2.4-3.5 8 1 9.5-1.3 3.2-3.4 6.3-5.3 6.3-1.7 0-2.4-1.1-4.5-1.1s-3 1.1-4.5 1C4.8 23.8 1 17.3 1.7 11.6 2.2 7.7 5.4 5 8.6 5.5c1.3.2 2.7 1.1 3.7 1.1 1.7 0 5.5-3.3 8.7 1.6Z"/></g>
+    <g font-family="Inter, -apple-system, Segoe UI, sans-serif">
+      <text x="57" y="28" font-size="17" font-weight="600" letter-spacing="-.45">macOS</text>
+      <text x="57" y="45" font-size="11.5" letter-spacing=".55" fill="#adb6c2">13+  ·  DMG</text>
+    </g>
+  </g>
+  <path d="M167 22v13m-5.5-5.5 5.5 5.5 5.5-5.5M159 37v2q0 2 2 2h12q2 0 2-2v-2" stroke="#f4d89b" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="196" height="62" viewBox="0 0 196 62">
+  <title>Скачать Lumen для Android</title>
+  <rect x="1" y="1" width="194" height="60" rx="15" fill="none" stroke="#cdd2d9"/>
+  <g fill="#1b2028">
+    <g transform="translate(19 19)"><path fill-rule="evenodd" d="M0 19a12 12 0 0 1 5.5-9.6L3 5a.7.7 0 0 1 1.2-.7l2.5 4.4a12 12 0 0 1 10.6 0l2.5-4.4A.7.7 0 0 1 21 5l-2.5 4.4A12 12 0 0 1 24 19Zm6.5-6a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4zm11 0a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4Z"/></g>
+    <g font-family="Inter, -apple-system, Segoe UI, sans-serif">
+      <text x="57" y="28" font-size="17" font-weight="600" letter-spacing="-.45">Android</text>
+      <text x="57" y="45" font-size="11.5" letter-spacing=".55" fill="#596370">8+  ·  APK</text>
+    </g>
+  </g>
+  <path d="M167 22v13m-5.5-5.5 5.5 5.5 5.5-5.5M159 37v2q0 2 2 2h12q2 0 2-2v-2" stroke="#906214" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>

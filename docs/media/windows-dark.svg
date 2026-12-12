@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="196" height="62" viewBox="0 0 196 62">
+  <title>Скачать Lumen для Windows</title>
+  <rect x="1" y="1" width="194" height="60" rx="15" fill="none" stroke="#505865"/>
+  <g fill="#f5f6f8">
+    <g transform="translate(19 19)"><path d="M1 1h10v10H1zm12 0h10v10H13zM1 13h10v10H1zm12 0h10v10H13z"/></g>
+    <g font-family="Inter, -apple-system, Segoe UI, sans-serif">
+      <text x="57" y="28" font-size="17" font-weight="600" letter-spacing="-.45">Windows</text>
+      <text x="57" y="45" font-size="11.5" letter-spacing=".55" fill="#adb6c2">x64  ·  EXE</text>
+    </g>
+  </g>
+  <path d="M167 22v13m-5.5-5.5 5.5 5.5 5.5-5.5M159 37v2q0 2 2 2h12q2 0 2-2v-2" stroke="#f4d89b" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>
