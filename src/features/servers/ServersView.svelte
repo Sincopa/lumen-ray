@@ -2,12 +2,10 @@
 	import ErrorNotice from '../../components/ErrorNotice.svelte';
 	import { onDestroy, tick } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
-	import { fade } from 'svelte/transition';
 	import { pop } from '../../lib/motion';
 	import CountryFlag from '../../components/CountryFlag.svelte';
 	import IconButton from '../../components/IconButton.svelte';
 	import StatusDot from '../../components/StatusDot.svelte';
-	import RollingNumber from '../../components/RollingNumber.svelte';
 	import { catalog } from '../../lib/services';
 	import { errorCode } from '../../lib/services/errors';
 	import { t } from '../../lib/i18n';
@@ -16,7 +14,7 @@
 	import type { Server } from '../../lib/services/catalog';
 	import reloadIcon from '../../assets/icons/reload.svg';
 	import ServerLayoutIcon from './parts/ServerLayoutIcon.svelte';
-	import spinnerIcon from '../../assets/icons/spinner.svg';
+	import ServerPing from './parts/ServerPing.svelte';
 	import tunIcon from '../../assets/icons/mode-tun.svg';
 	import blockIcon from '../../assets/icons/close.svg';
 	import { tabHeader } from '../../app/tabHeader.svelte';
@@ -34,6 +32,34 @@
 		}
 	}
 	let grid = $state(loadGrid());
+
+	function fitName(
+		node: HTMLElement,
+		content: { grid: boolean; name: string },
+	) {
+		let disposed = false;
+		function fit() {
+			node.style.removeProperty('font-size');
+			if (content.grid && node.scrollWidth > node.clientWidth)
+				node.style.fontSize = '12px';
+		}
+		const observer = new ResizeObserver(fit);
+		observer.observe(node);
+		void document.fonts.ready.then(() => {
+			if (!disposed) fit();
+		});
+		return {
+			update(next: typeof content) {
+				content = next;
+				fit();
+			},
+			destroy() {
+				disposed = true;
+				observer.disconnect();
+			},
+		};
+	}
+
 	let listElement: HTMLDivElement;
 	const layoutAnimations = new SvelteSet<Animation>();
 	let layoutRevision = 0;
@@ -350,44 +376,24 @@
 					/>
 					<span class="server-text">
 						<span class="protocol">{server.protocol}</span>
-						<span class="server-name" use:tooltip={serverDisplayName(server)}>
+						<span
+							class="server-name"
+							use:tooltip={serverDisplayName(server)}
+							use:fitName={{
+								grid: grid && !compact,
+								name: serverDisplayName(server),
+							}}
+						>
 							{serverDisplayName(server)}
 						</span>
 					</span>
 				</span>
-				<span class="ping">
-					{#if server.id === selectedId && !$pingingServers.has(server.id)}
-						<span class="dot-pop" in:pop={{ start: 0.5 }}>
-							<StatusDot size={8} />
-						</span>
-					{/if}
-					{#key $pingingServers.has(server.id)}
-						<span
-							class="ping-reading"
-							class:muted={server.latency === 'timeout'}
-							transition:fade={{ duration: 140 }}
-						>
-							{#if $pingingServers.has(server.id)}
-								<img
-									class="ping-spinner"
-									src={spinnerIcon}
-									alt=""
-									width="16"
-									height="16"
-									aria-label={t('servers.pinging')}
-								/>
-							{:else if typeof server.latency === 'number'}
-								<RollingNumber value={server.latency} /> ms
-							{:else if server.latency === 'timeout'}
-								{t('servers.timeout')}
-							{:else if server.latency}
-								{server.latency} ms
-							{:else}
-								—
-							{/if}
-						</span>
-					{/key}
-				</span>
+				<ServerPing
+					latency={server.latency}
+					pinging={$pingingServers.has(server.id)}
+					selected={server.id === selectedId}
+					grid={grid && !compact}
+				/>
 			</button>
 		{:else}<p class="hint">{t('servers.empty')}</p>{/each}
 	</div>
@@ -410,27 +416,6 @@
 	.servers-view:not(.compact) {
 		padding-top: var(--tab-header-space);
 	}
-	/* Figma "region 2 loading": a 16px open ring turning in a 24px box. */
-	.ping-spinner {
-		display: block;
-		margin: 4px;
-		animation: ping-spin 0.9s linear infinite;
-	}
-
-	.ping-reading {
-		display: inline-flex;
-		letter-spacing: 0.28px;
-		gap: 3px;
-		align-items: center;
-		justify-content: flex-end;
-		min-width: 42px;
-	}
-	/* "timeout" is regular weight at 50%. */
-	.ping-reading.muted {
-		font-weight: 400;
-		color: #ffffff80;
-	}
-
 	@keyframes ping-spin {
 		to {
 			transform: rotate(360deg);
@@ -537,13 +522,12 @@
 	}
 	.grid .server-row {
 		display: grid;
-		height: auto;
-		grid-template-rows: auto auto;
-		align-content: start;
+		height: 99px;
+		grid-template-rows: 24px 1fr;
 		justify-content: stretch;
 		align-items: start;
 		min-height: 99px;
-		gap: 12px;
+		gap: 0;
 		padding: 16px;
 		border-radius: 18px;
 		background-color: var(--design-panel);
@@ -552,32 +536,22 @@
 		background-color: rgb(112 243 100 / 0.07);
 	}
 	.grid .server-head {
-		display: grid;
-		grid-template-columns: 24px minmax(0, 1fr);
+		height: 24px;
 		flex: 0 0 auto;
 		align-items: center;
-		gap: 8px;
+		gap: 10px;
 		width: 100%;
 	}
 	.grid .server-text {
-		display: contents;
+		/* Full line boxes preserve descenders around Figma's 24px cap geometry. */
+		height: 28px;
+		gap: 4px;
+	}
+	.grid .protocol {
+		line-height: 10px;
 	}
 	.grid .server-name {
-		grid-column: 1 / -1;
-		line-height: 1.35;
-	}
-	/* The dot follows the ping in a card; the ping is at 75% until chosen. */
-	.grid .ping {
-		justify-self: start;
-		flex-direction: row-reverse;
-		color: #ffffffbf;
-	}
-	.grid .active-server .ping {
-		color: #fff;
-	}
-	.grid .ping-reading {
-		justify-content: flex-start;
-		min-width: 0;
+		line-height: 14px;
 	}
 	@media (hover: hover) and (pointer: fine) {
 		.grid .server-row:hover:not(.active-server) {
