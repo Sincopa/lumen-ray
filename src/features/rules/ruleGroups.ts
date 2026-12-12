@@ -60,7 +60,13 @@ function groupOf(rule: Rule): Omit<RuleGroup, 'rules'> | null {
 	};
 }
 
-/** @desc Keep each group at the position of its first rule in the ordered list. */
+/**
+ * @desc Build display rows without changing routing priority.
+ * @param rules - Rules in evaluation order.
+ * @returns Each group occupies its first member's position. Smaller site and
+ * address groups stay as individual rows.
+ * @see {@link MIN_GROUP_SIZE}
+ */
 export function groupRules(rules: readonly Rule[]): RuleListItem[] {
 	const groups = new Map<string, RuleGroup>();
 	for (const rule of rules) {

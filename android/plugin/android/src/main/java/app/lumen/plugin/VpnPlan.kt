@@ -17,6 +17,10 @@ internal data class VpnPlan(
     val mtu: Int,
     val autoConnect: Boolean,
 ) {
+    /**
+     * Seal the plan before atomically replacing the copy in the no-backup directory.
+     * @param context Application context that owns the persisted plan.
+     */
     fun save(context: Context) {
         val json = JSONObject()
             .put("config", config)
@@ -38,6 +42,11 @@ internal data class VpnPlan(
 
         fun exists(context: Context) = file(context).isFile
 
+        /**
+         * Read the saved plan and discard the file if decryption or parsing fails.
+         * @return The restored plan, or null when no usable plan remains.
+         * @see save
+         */
         fun load(context: Context): VpnPlan? {
             val file = file(context)
             if (!file.isFile) return null

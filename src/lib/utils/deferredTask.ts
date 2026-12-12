@@ -1,3 +1,11 @@
+/**
+ * Coalesce repeated requests into one pending callback.
+ * @returns A scheduler and a cancel function scoped to this instance.
+ * @example
+ * const task = createDeferredTask();
+ * task.schedule(refresh, 200);
+ * task.cancel();
+ */
 export function createDeferredTask() {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 

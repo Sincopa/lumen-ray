@@ -158,6 +158,12 @@ export class LatencyProbeTracker {
 	private readonly active = new Map<string, number>();
 	readonly state = writable<ReadonlySet<string>>(new Set());
 
+	/**
+	 * Keep the server busy until its last overlapping probe settles.
+	 * @param id - Server ID shared by individual and batch probes.
+	 * @param operation - Starts one probe when invoked.
+	 * @returns The probe result. Rejections propagate after the counter is released.
+	 */
 	async track<T>(id: string, operation: () => Promise<T>): Promise<T> {
 		this.active.set(id, (this.active.get(id) ?? 0) + 1);
 		this.publish();
@@ -279,6 +285,12 @@ export function validCatalog(value: unknown): value is Catalog {
 	);
 }
 
+/**
+ * Check the input format before submitting it to the native importer.
+ * @param input - Subscription URL, server links or pasted configuration.
+ * @throws {ServiceError} If the cleaned input is empty, exceeds 65,536 UTF-16
+ * code units or has an unrecognized format.
+ */
 export function validateSubscription(input: string): void {
 	const sanitized = input
 		.trim()
@@ -379,6 +391,15 @@ export function validateSubscription(input: string): void {
 	throw new ServiceError('invalidSubscription');
 }
 
+/**
+ * Remove a database prefix and validate the remaining category name.
+ * @param input - A bare category or a prefixed rule.
+ * @param expectedKind - Omit to accept either database prefix.
+ * @returns The trimmed tag with its original capitalization.
+ * @throws {ServiceError} If the prefix conflicts with the database or the tag is invalid.
+ * @example
+ * normalizeGeoTag('geoip:DE', 'geoip'); // 'DE'
+ */
 export function normalizeGeoTag(
 	input: string,
 	expectedKind?: 'geosite' | 'geoip',

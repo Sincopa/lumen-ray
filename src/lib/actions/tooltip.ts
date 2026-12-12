@@ -9,6 +9,12 @@ function isWarm() {
 	return performance.now() - lastVisibleAt < WARM_WINDOW;
 }
 
+/**
+ * Attach a desktop tooltip for hover and keyboard focus.
+ * @param node - Anchor used to position the tooltip.
+ * @param text - Plain text, including the full label when the anchor truncates it.
+ * @returns Svelte action hooks for text updates and cleanup. Both are inert on Android.
+ */
 export function tooltip(node: HTMLElement, text: string) {
 	if (isAndroid) return { update() {}, destroy() {} };
 	let tip: HTMLDivElement | null = null;

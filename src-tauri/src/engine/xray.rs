@@ -185,6 +185,12 @@ fn rejection(failure: &str) -> BackendError {
         format!("Xray rejected {category} parameters"),
     )
 }
+/// Find a proxy port and a metrics port with three free successors for
+/// HTTP, the control API and direct probes. The listeners are released on
+/// return, so callers must still handle a bind failure during startup.
+///
+/// # Errors
+/// Returns `CORE_START_FAILED` if no suitable port set can be obtained.
 pub(crate) fn ports() -> Result<(u16, u16)> {
     let error = || BackendError::new("CORE_START_FAILED", "No local ports available");
     let proxy = std::net::TcpListener::bind("127.0.0.1:0").map_err(|_| error())?;

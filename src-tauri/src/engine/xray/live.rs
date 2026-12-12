@@ -1,5 +1,7 @@
 use super::*;
 
+/// Hash the effective outbound so credential rotation invalidates a cached
+/// connection even when the subscription keeps the same server ID.
 pub(super) fn outbound_fingerprint(repo: &Repository, selected: &str) -> Result<[u8; 32]> {
     let node = repo
         .nodes
@@ -23,6 +25,15 @@ fn cached_outbound_matches(session: &XraySession, selected: &str, hash: [u8; 32]
         .is_none_or(|(_, _, cached)| *cached == hash)
 }
 
+/// Patch routing against the configuration actually running in Xray.
+///
+/// `Applied` also covers an unchanged configuration. `KeepTunnel` leaves the
+/// current session in place when a patch cannot be derived safely.
+/// `NeedsConnect` tells the caller to establish a new session.
+///
+/// # Errors
+/// Returns an error if planning or an API call fails. Added outbounds can
+/// remain in Xray if the final routing patch fails.
 pub async fn apply_live_rules(
     state: &Arc<AppState>,
     selected: &str,
@@ -341,6 +352,13 @@ async fn switch_server_live(
     Ok(true)
 }
 
+/// Restore the previous route after a server fails verification.
+///
+/// Returns `Ok(false)` when there is no pending switch. The rollback record
+/// is consumed before the API call, so a second call cannot replay it.
+///
+/// # Errors
+/// If Xray rejects the patch, the previous session metadata is not restored.
 pub async fn rollback_live_server_switch(
     state: &Arc<AppState>,
     session: &mut XraySession,

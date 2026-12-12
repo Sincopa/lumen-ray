@@ -66,6 +66,13 @@ pub async fn connect(state: &Arc<AppState>, app: &tauri::AppHandle, id: String) 
     state.recovery_attempts.lock().await.clear();
     connect_with_selection(state, app, id, true, Some(ticket), true).await
 }
+/// Connect to the requested server without ranking alternative candidates.
+///
+/// Use [`connect`] when the connection policy may select another server.
+///
+/// # Errors
+/// Returns an error if a newer request supersedes this one, maintenance
+/// cannot be acquired, or the selected server fails to connect.
 pub async fn connect_exact(
     state: &Arc<AppState>,
     app: &tauri::AppHandle,
@@ -579,6 +586,8 @@ fn cancelled() -> BackendError {
         "Connection request was superseded or cancelled",
     )
 }
+/// Claim the next request number. A retry supplies its last observed
+/// generation so it cannot supersede a newer user action.
 fn begin_generation(counter: &std::sync::atomic::AtomicU64, expected: Option<u64>) -> Result<u64> {
     match expected {
         Some(value) => counter
@@ -595,6 +604,8 @@ fn begin_request(state: &AppState, expected: Option<u64>) -> Result<u64> {
     Ok(generation)
 }
 
+/// Register the waiter before reading the counter. Otherwise a request
+/// between the read and registration could leave this task asleep forever.
 async fn generation_changed(
     counter: &std::sync::atomic::AtomicU64,
     changed: &tokio::sync::Notify,

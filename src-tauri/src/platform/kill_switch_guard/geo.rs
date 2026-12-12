@@ -90,6 +90,8 @@ pub(super) async fn fetch_exit_country(client: &reqwest::Client) -> Option<Strin
     parse_cloudflare_trace(&body)
 }
 
+/// A missing first country sample yields `Checking`. Once the sample is
+/// stale, a previous allow decision can no longer authorize traffic.
 pub(super) fn evaluate_verdict(
     active: bool,
     tunnel_up: bool,

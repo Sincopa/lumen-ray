@@ -8,6 +8,8 @@ enum SessionEvent {
     Shutdown,
 }
 
+/// Encode the reload result as the single status byte expected by the
+/// Windows helper client. New error codes use the generic failure value.
 fn reload_status(result: &Result<()>) -> u8 {
     match result {
         Ok(()) => 1,

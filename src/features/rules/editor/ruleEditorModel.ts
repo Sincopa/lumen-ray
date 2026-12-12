@@ -48,6 +48,14 @@ export function canSave(matcher: RuleMatcher, name: string): boolean {
 	return name.trim().length > 0;
 }
 
+/**
+ * Strip an optional prefix without changing the case of the category.
+ * @param value - Pasted category or bare tag.
+ * @param matcher - Geo database selected in the editor.
+ * @returns A bare tag or a mismatch that the editor can localize.
+ * @example
+ * splitGeoPrefix('geosite:video', 'geosite'); // { value: 'video' }
+ */
 export function splitGeoPrefix(
 	value: string,
 	matcher: RuleMatcher,
@@ -70,7 +78,15 @@ export function isValidGeoTag(tag: string): boolean {
 	return /^[a-zA-Z0-9_\-!@]+$/.test(tag) && tag.length > 0 && tag.length <= 128;
 }
 
-/** @desc Expand a multi-process selection into one rule per executable. */
+/**
+ * @desc Validate the draft and preserve its ID on the first rule.
+ * @param rule - Original draft, including the enabled state.
+ * @param matcher - Determines how to interpret the input.
+ * @param name - Domain, geo tag or comma-separated process names.
+ * @param serverId - An empty value inherits the subscription route.
+ * @returns A single rule, a batch for multiple processes, or a validation issue.
+ * @see {@link splitGeoPrefix} for pasted geo categories.
+ */
 export function buildRules(
 	rule: Rule,
 	matcher: RuleMatcher,

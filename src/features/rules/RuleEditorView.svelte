@@ -156,6 +156,11 @@
 		error = '';
 	}
 
+	/**
+	 * Keep the previous value if the pasted prefix targets the other database.
+	 * @param event - Native paste event intercepted before the field changes.
+	 * @see {@link splitGeoPrefix}
+	 */
 	function handleGeoPaste(event: ClipboardEvent) {
 		const pasted = event.clipboardData?.getData('text');
 		if (!pasted) return;
@@ -175,6 +180,11 @@
 		error = '';
 	}
 
+	/**
+	 * Send validated rules to the parent in one batch for multi-process edits.
+	 * Android application exclusions always use the direct route.
+	 * @see {@link buildRules}
+	 */
 	function handleSave() {
 		error = '';
 		const target = isAndroid && matcher === 'application' ? 'direct' : serverId;

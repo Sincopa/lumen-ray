@@ -20,6 +20,15 @@ pub struct ParsedSubscription {
     pub routing_off: bool,
 }
 
+/// Parse a subscription into nodes, routing rules and per-entry diagnostics.
+///
+/// Entries with the same identity and name collapse into one node. Distinct
+/// names for the same endpoint remain selectable. A routing opt-out takes
+/// precedence over any embedded rules.
+///
+/// # Errors
+/// Rejects oversized input, malformed containers and subscriptions without
+/// a usable node. Individual entry failures are reported in `diagnostics`.
 pub fn parse(input: &str, subscription: &str) -> Result<ParsedSubscription> {
     if input.len() > MAX_BYTES {
         return Err(BackendError::invalid());

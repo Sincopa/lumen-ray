@@ -70,6 +70,8 @@ func load(config string) (*core.Config, error) {
 	return serial.LoadJSONConfig(bytes.NewReader([]byte(config)))
 }
 
+// Validate builds and closes a core without starting it.
+// An empty string signals success to the Android caller.
 func Validate(config string, assetDir string) string {
 	mu.Lock()
 	defer mu.Unlock()
@@ -86,6 +88,9 @@ func Validate(config string, assetDir string) string {
 	return ""
 }
 
+// Start closes the current core before loading its replacement.
+// A nonpositive tunFd clears the previous tunnel descriptor.
+// On failure it returns an error string and leaves no running instance.
 func Start(config string, tunFd int, assetDir string) string {
 	mu.Lock()
 	defer mu.Unlock()
@@ -129,6 +134,8 @@ func Stop() string {
 	return ""
 }
 
+// StartProbe starts a separate core and returns its handle, or zero on failure.
+// The caller must release each successful handle with StopProbe.
 func StartProbe(config string, assetDir string) int {
 	_ = os.Setenv(platform.AssetLocation, assetDir)
 	built, err := load(config)

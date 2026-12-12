@@ -32,6 +32,12 @@
 	}
 	let grid = $state(loadGrid());
 
+	/**
+	 * Measure at the default font size before applying the compact fallback.
+	 * @param node - Single-line label whose available width changes with the layout.
+	 * @param content - Both the name and grid mode can invalidate an earlier fit.
+	 * @returns Svelte action hooks for remeasurement and observer cleanup.
+	 */
 	function fitName(
 		node: HTMLElement,
 		content: { grid: boolean; name: string },
@@ -66,6 +72,11 @@
 		for (const animation of layoutAnimations) animation.cancel();
 	});
 
+	/**
+	 * Preserve the first visible card's scroll offset across a layout change.
+	 * @returns Resolves after the DOM update and animation setup. A newer toggle
+	 * supersedes any pending measurements before they can adjust the scroll position.
+	 */
 	async function toggleLayout() {
 		if (!listElement) return;
 		const revision = ++layoutRevision;

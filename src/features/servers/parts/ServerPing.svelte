@@ -30,6 +30,11 @@
 		return () => clearTimeout(timer);
 	});
 
+	/**
+	 * Track the rendered width so the status dot follows the reading in either layout.
+	 * @param node - Wrapper shared by the latency value and loading indicator.
+	 * @returns A cleanup hook that disconnects the observer on unmount.
+	 */
 	function measure(node: HTMLElement) {
 		const observer = new ResizeObserver(([entry]) => {
 			readingWidth = entry.contentRect.width;
