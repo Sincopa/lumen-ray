@@ -1,5 +1,3 @@
-//! The ping of an auto server: one probe core with a local port per member.
-
 const ID: &str = "00000000-0000-4000-8000-000000000001";
 const KEY: &str = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE";
 
@@ -28,9 +26,6 @@ fn auto_subscription() -> String {
     .to_string()
 }
 
-/// The probe core of an auto server starts and opens a port for every member.
-/// Its member ports used to take metrics + 1, the port of an HTTP inbound the
-/// probe still had, so Xray exited and every auto server showed no ping.
 #[cfg(any(windows, target_os = "macos"))]
 #[tokio::test]
 async fn auto_server_probe_core_starts_with_a_port_per_member() {

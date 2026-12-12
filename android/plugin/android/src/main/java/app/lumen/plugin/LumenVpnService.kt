@@ -21,11 +21,6 @@ import app.lumen.core.lumencore.Lumencore
 import app.lumen.core.lumencore.Protector
 import java.util.concurrent.Executors
 
-/**
- * The tunnel: a foreground VpnService that hands its TUN descriptor to Xray
- * running in this process. Xray's own sockets are protected, and Lumen's package
- * stays outside the VPN, which is what the desktop `process: self/` rule does.
- */
 class LumenVpnService : VpnService() {
     private val worker = Executors.newSingleThreadExecutor()
     private var tunnel: ParcelFileDescriptor? = null
@@ -41,7 +36,6 @@ class LumenVpnService : VpnService() {
             worker.execute { shutdown(null) }
             return START_NOT_STICKY
         }
-        // ACTION_START, Always-on (android.net.VpnService) or a sticky restart.
         val plan = VpnPlan.load(this)
         promote(plan?.serverName)
         if (intent?.action != ACTION_START) {
@@ -52,7 +46,6 @@ class LumenVpnService : VpnService() {
     }
 
     override fun onRevoke() {
-        // Another VPN took over, or the user revoked consent in system settings.
         worker.execute { shutdown(Failure("VPN_REVOKED", "Android VPN permission was revoked")) }
     }
 
@@ -76,7 +69,6 @@ class LumenVpnService : VpnService() {
             Lumencore.setProtector(protector)
             Lumencore.setMemoryLimit(MEMORY_LIMIT_MB)
             val error = Lumencore.start(plan.config, next.fd.toLong(), plan.assetDir)
-            // Start closed the previous instance, so its descriptor is free now.
             previous?.closeQuietly()
             if (error.isNotEmpty()) {
                 next.closeQuietly()
@@ -104,7 +96,6 @@ class LumenVpnService : VpnService() {
             .addRoute("0.0.0.0", 0)
             .addDnsServer(plan.dns)
             .setBlocking(false)
-        // IPv6 always enters the tunnel; without a route it would leave directly.
         builder.addAddress(TUN_ADDRESS_V6, 126).addRoute("::", 0)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             builder.setMetered(false)
@@ -127,11 +118,9 @@ class LumenVpnService : VpnService() {
         try {
             if (allow) addAllowedApplication(name) else addDisallowedApplication(name)
         } catch (_: PackageManager.NameNotFoundException) {
-            // An uninstalled app in a rule is not an error.
         }
     }
 
-    /** Keeps Android's view of the VPN's underlying network current (metered state, captive portals). */
     private fun watchNetwork() {
         if (networkCallback != null) return
         val connectivity = getSystemService(ConnectivityManager::class.java) ?: return
@@ -145,7 +134,6 @@ class LumenVpnService : VpnService() {
             }
         }
         try {
-            // Lumen's own package is outside the VPN, so its default network is the physical one.
             connectivity.registerDefaultNetworkCallback(callback)
             networkCallback = callback
         } catch (error: Exception) {
@@ -191,7 +179,6 @@ class LumenVpnService : VpnService() {
         try {
             manager.notify(NOTIFICATION_ID, buildNotification(serverName, connected = true))
         } catch (_: SecurityException) {
-            // POST_NOTIFICATIONS was declined; the service keeps running.
         }
     }
 
@@ -240,7 +227,6 @@ class LumenVpnService : VpnService() {
         private const val NOTIFICATION_ID = 0x4c55
         private const val TUN_ADDRESS_V4 = "172.31.255.1"
         private const val TUN_ADDRESS_V6 = "fd42:6c75:6d65::1"
-        /** Large geosite categories keep ~120 MB live; see GO_RUNTIME_ENV on desktop. */
         private const val MEMORY_LIMIT_MB = 384L
 
         fun start(context: Context) {
@@ -254,7 +240,6 @@ class LumenVpnService : VpnService() {
             try {
                 context.startService(Intent(context, LumenVpnService::class.java).setAction(ACTION_STOP))
             } catch (error: IllegalStateException) {
-                // Not running and not allowed to start from the background: nothing to stop.
                 VpnState.idle()
             }
         }

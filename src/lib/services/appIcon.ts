@@ -8,10 +8,6 @@ import teal from '../../assets/app-icons/teal.png';
 import purple from '../../assets/app-icons/purple.png';
 import rainbow from '../../assets/app-icons/rainbow.png';
 
-/**
- * Settings > App appearance. The ids match src-tauri/src/app/app_icon.rs and
- * the Android plugin's launcher aliases. Gold is the default.
- */
 export const APP_ICONS = [
 	{ id: 'silver', preview: silver },
 	{ id: 'gold', preview: gold },
@@ -30,7 +26,6 @@ export function isAppIcon(value: unknown): value is AppIconId {
 	return APP_ICONS.some((icon) => icon.id === value);
 }
 
-/** The demo has no native side; the choice lives in local storage there. */
 export function demoAppIcon(): AppIconId {
 	try {
 		const stored = localStorage.getItem(DEMO_KEY);
@@ -43,13 +38,12 @@ export function demoAppIcon(): AppIconId {
 if (!runtime.isTauri)
 	nativeSettings.update((value) => ({ ...value, appIcon: demoAppIcon() }));
 
-/** Saves the icon and shows it on the window, the Dock or the home screen. */
 export async function setAppIcon(icon: AppIconId): Promise<ErrorCode | null> {
 	if (!runtime.isTauri) {
 		try {
 			localStorage.setItem(DEMO_KEY, icon);
 		} catch {
-			/* Storage refused; the pick lasts for this session. */
+			// The preview can run without persistent storage.
 		}
 		nativeSettings.update((value) => ({ ...value, appIcon: icon }));
 		return null;

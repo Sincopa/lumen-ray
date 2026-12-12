@@ -76,8 +76,6 @@ function Get-SigningIdentity {
     $trustScope = 'CurrentUser'
     if ($env:LUMEN_SIGNING_TRUST_SCOPE) { $trustScope = $env:LUMEN_SIGNING_TRUST_SCOPE }
     if ($trustScope -notin @('CurrentUser', 'LocalMachine')) { throw 'Invalid LUMEN_SIGNING_TRUST_SCOPE.' }
-    # A hosted runner uses its temporary machine stores to avoid CurrentUser
-    # root-import dialogs. Local builds keep the default CurrentUser scope.
     foreach ($storeName in @('Root', 'TrustedPublisher')) {
         if (-not (Test-Path -LiteralPath "Cert:\$trustScope\$storeName\$($certificate.Thumbprint)")) {
             Write-Host "Trusting release certificate in $trustScope/$storeName."
@@ -106,8 +104,6 @@ function Test-LumenSignature([string]$FilePath) {
 function Invoke-SdkTool([string[]]$ToolArguments) {
     $previousPreference = $ErrorActionPreference
     try {
-        # Windows PowerShell otherwise throws on native stderr before we can
-        # report the affected file and SignTool's complete diagnostic.
         $ErrorActionPreference = 'Continue'
         $output = & $signTool @ToolArguments 2>&1
         $exitCode = $LASTEXITCODE
@@ -119,8 +115,6 @@ function Invoke-SdkTool([string[]]$ToolArguments) {
 }
 
 function Invoke-FileSigning([string]$FilePath) {
-    # NSIS passes DLLs and a temporary .tmp PE uninstaller to the same hook.
-    # Check the format, since its temporary filename need not end in .exe.
     $peStream = [IO.File]::OpenRead($FilePath)
     $peReader = [IO.BinaryReader]::new($peStream)
     try {
@@ -144,7 +138,6 @@ function Invoke-FileSigning([string]$FilePath) {
 function Get-VerifiedSignature([string]$FilePath) {
     $null = Invoke-SdkTool @('verify', '/pa', '/all', '/v', $FilePath)
     if (-not (Test-LumenSignature $FilePath)) { throw "Invalid signer, signature or missing timestamp: $FilePath" }
-    # Inspect the embedded CMS instead of relying on localized SignTool text.
     $stream = [IO.File]::OpenRead($FilePath)
     $reader = [IO.BinaryReader]::new($stream)
     try {
@@ -237,8 +230,6 @@ if ($Path.Count -eq 0) { throw 'No application executables found.' }
 $results = @(foreach ($file in $Path) {
     $resolvedFile = (Resolve-Path -LiteralPath $file).Path
     if ($TauriHook -and (Split-Path $resolvedFile -Leaf) -eq 'app.exe') {
-        # NSIS does not propagate !uninstfinalize failures. Clear the old proof
-        # at the start of bundling; the final installer requires fresh proof.
         if (Test-Path -LiteralPath $uninstallerEvidence) { Remove-Item -LiteralPath $uninstallerEvidence -Force }
     }
     if ($TauriHook -and $resolvedFile -match '(?i)[\\/]bundle[\\/]nsis[\\/].*setup\.exe$') {

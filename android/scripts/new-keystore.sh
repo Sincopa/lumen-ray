@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Creates the release signing key in android/keystore/ and android/keystore.properties.
-# Keep both out of git and back them up offline: Android installs updates only
-# when they carry the same signature, so a lost key means users must reinstall.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$root/android/scripts/env.sh"

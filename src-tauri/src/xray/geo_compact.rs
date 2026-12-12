@@ -1,21 +1,8 @@
-//! A smaller geosite.dat for Xray that matches exactly the same domains.
-//!
-//! Xray keeps every domain of a geosite rule in memory for the life of the
-//! process, about 190 bytes each. A large blocking list repeats subdomains of
-//! its own entries ("a.b.example" next to "b.example"), which the parent
-//! already matches; dropping those saves Xray working set and startup peak.
-//!
-//! An entry is dropped only when it has no attributes (`@cn` filters must see
-//! the same entries) and a plain domain entry without attributes in the same
-//! category covers it. Regex and keyword entries are kept. Anything this parser
-//! does not understand keeps the original file.
-
 use std::{
     collections::HashMap,
     hash::{BuildHasherDefault, Hasher},
 };
 
-/// Smaller categories are copied as they are: nothing to gain.
 const MIN_DOMAINS: usize = 256;
 
 const TYPE_DOMAIN: u64 = 2;
@@ -42,14 +29,12 @@ fn put_varint(out: &mut Vec<u8>, mut value: u64) {
     out.push(value as u8);
 }
 
-/// One field: number, wire type, payload (length-delimited) and its raw bytes.
 pub(crate) struct Field<'a> {
     pub(crate) number: u64,
     pub(crate) payload: &'a [u8],
     raw: &'a [u8],
 }
 
-/// The field at `at`, moving past it.
 pub(crate) fn next_field<'a>(bytes: &'a [u8], at: &mut usize) -> Option<Field<'a>> {
     let start = *at;
     let key = varint(bytes, at)?;
@@ -91,8 +76,6 @@ fn fields(bytes: &[u8]) -> Option<Vec<Field<'_>>> {
     Some(out)
 }
 
-/// FNV-1a: the keys are short domain names from a verified database, where
-/// the default SipHash only costs time.
 #[derive(Default)]
 struct Fnv(u64);
 
@@ -114,10 +97,8 @@ impl Hasher for Fnv {
     }
 }
 
-/// Plain domain entries of a category, each with the index of its first occurrence.
 type Roots<'a> = HashMap<&'a [u8], usize, BuildHasherDefault<Fnv>>;
 
-/// Type and value of a domain entry without attributes or unknown fields.
 fn plain_domain(bytes: &[u8]) -> Option<(u64, &[u8])> {
     let mut kind = 0;
     let mut value = None;
@@ -132,14 +113,12 @@ fn plain_domain(bytes: &[u8]) -> Option<(u64, &[u8])> {
                 value = Some(&bytes[at..end]);
                 at = end;
             }
-            // Attributes or anything else: keep the entry as it is.
             _ => return None,
         }
     }
     Some((kind, value?))
 }
 
-/// Whether a parent domain (a proper suffix at a label boundary) is listed.
 fn covered(value: &[u8], roots: &Roots<'_>) -> bool {
     value
         .iter()
@@ -148,9 +127,6 @@ fn covered(value: &[u8], roots: &Roots<'_>) -> bool {
         .any(|(dot, _)| roots.contains_key(&value[dot + 1..]))
 }
 
-/// The category without redundant entries, or None when nothing is redundant.
-/// Two passes over the bytes: the first lists plain domains, the second copies
-/// what they do not already cover.
 fn compact_site(site: &[u8]) -> Option<Vec<u8>> {
     let mut domains = 0usize;
     let mut at = 0;
@@ -184,7 +160,6 @@ fn compact_site(site: &[u8]) -> Option<Vec<u8>> {
             continue;
         }
         let redundant = match plain_domain(field.payload) {
-            // Covered by a parent, or a repeat of an earlier entry.
             Some((TYPE_DOMAIN, value)) => {
                 roots.get(value) != Some(&index) || covered(value, &roots)
             }
@@ -201,10 +176,6 @@ fn compact_site(site: &[u8]) -> Option<Vec<u8>> {
     (dropped > 0).then_some(out)
 }
 
-/// Upstream categories Lumen never stores. Each lists ~1.7M domains: one rule
-/// would keep ~300 MB live in every Xray process, and together they are ~85% of
-/// the downloaded file, which the tunnel helper receives on every connection.
-/// `ru-blocked` is the curated list of the same blocks.
 pub const OVERSIZED: &[&str] = &["RU-BLOCKED-ALL", "ANTIFILTER-DOWNLOAD"];
 
 fn category_code(entry: &[u8]) -> Option<&[u8]> {
@@ -218,8 +189,6 @@ fn category_code(entry: &[u8]) -> Option<&[u8]> {
     None
 }
 
-/// The geosite.dat without the `OVERSIZED` categories; other entries keep
-/// their bytes. None when the file is not in the expected format.
 pub fn strip_oversized(geosite: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(geosite.len());
     let mut at = 0;
@@ -239,8 +208,6 @@ pub fn strip_oversized(geosite: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// A compacted copy of a geosite.dat, or None when it would not be smaller or
-/// the file is not in the expected format.
 pub fn compact(geosite: &[u8]) -> Option<Vec<u8>> {
     let entries = fields(geosite)?;
     let mut out = Vec::with_capacity(geosite.len());
@@ -274,7 +241,6 @@ mod tests {
         put_varint(&mut entry, value.len() as u64);
         entry.extend_from_slice(value.as_bytes());
         if attribute {
-            // Attribute { key = "ads" }
             let attribute = [0x0a, 0x03, b'a', b'd', b's'];
             put_varint(&mut entry, (3 << 3) | 2);
             put_varint(&mut entry, attribute.len() as u64);
@@ -335,11 +301,9 @@ mod tests {
             domain(TYPE_FULL, "blocked.example", false),
             domain(TYPE_FULL, "cdn.blocked.example", false),
             domain(TYPE_DOMAIN, "blocked.example", false),
-            // Not covered: a sibling, a suffix that is not a label, a regex.
             domain(TYPE_DOMAIN, "notblocked.example", false),
             domain(TYPE_DOMAIN, "other.example", false),
             domain(1, r"^x\.blocked\.example$", false),
-            // Attributes must survive `@attr` filters.
             domain(TYPE_DOMAIN, "ads.blocked.example", true),
         ]);
         let original = site("ANTIFILTER", &entries);
@@ -420,7 +384,6 @@ mod tests {
             assert!(codes.iter().any(|c| c == code), "{code} is missing");
         }
         assert_eq!(strip_oversized(&original).unwrap(), original);
-        // Compaction never removes a category.
         if let Some(compacted) = compact(&original) {
             assert!(compacted.len() < original.len());
             assert_eq!(fields(&compacted).unwrap().len(), codes.len());

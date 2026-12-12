@@ -30,14 +30,6 @@ fn tunnel_luid() -> Option<NET_LUID_LH> {
     }
 }
 
-/// Remove every Wintun device named LumenTun, whatever its state.
-///
-/// Called only by the elevated helper while it runs no Xray of its own. A
-/// LumenTun left behind by a killed or crashed core (Windows shows it "in a
-/// problem state") is opened by name by the next Xray instead of being
-/// recreated, and that Xray then exits with a Wintun error on every attempt.
-/// Adapters of other applications (any other Wintun name) are never touched.
-/// Returns how many devices were removed.
 pub fn clear_stale_lumen_adapters() -> usize {
     use windows_sys::Win32::{
         Devices::{
@@ -51,8 +43,6 @@ pub fn clear_stale_lumen_adapters() -> usize {
         },
         Foundation::DEVPROPKEY,
     };
-    // DEVPKEY_Wintun_Name: wintun.dll stores the adapter name here on every
-    // device it creates under the SWD\Wintun enumerator.
     const WINTUN_NAME: DEVPROPKEY = DEVPROPKEY {
         fmtid: windows_sys::core::GUID::from_u128(0x3361c968_2f2e_4660_b47e_699cdc4c32b9),
         pid: 3,
@@ -61,7 +51,6 @@ pub fn clear_stale_lumen_adapters() -> usize {
     let name = &LUMEN_TUN_ALIAS[..LUMEN_TUN_ALIAS.len() - 1];
     let mut removed = 0;
     unsafe {
-        // Flags 0: include devices that are no longer present (phantoms).
         let set = SetupDiGetClassDevsW(
             &GUID_DEVCLASS_NET,
             enumerator.as_ptr(),
@@ -134,8 +123,6 @@ pub fn clear_stale_lumen_adapters() -> usize {
         SetupDiDestroyDeviceInfoList(set);
     }
     if removed > 0 {
-        // The interface disappears a moment after its device. Starting Xray
-        // before that would let it open the dying adapter again.
         let mut gone = false;
         for _ in 0..40 {
             if tunnel_luid().is_none() {
@@ -162,15 +149,12 @@ fn char_eq_ignore_ascii_case(a: u16, b: u16) -> bool {
     lower(a) == lower(b)
 }
 
-/// DNS configured on the active physical adapter, before creating LumenTun.
-/// Do not silently replace the user's system resolver with a public provider.
 pub fn system_dns() -> crate::domain::errors::Result<Vec<String>> {
     use crate::domain::errors::BackendError;
     use windows_sys::Win32::Foundation::ERROR_BUFFER_OVERFLOW;
     let error = || BackendError::new("DNS_UNAVAILABLE", "Could not read the system DNS servers");
     let mut bytes = 16_384u32;
     for _ in 0..3 {
-        // The Windows API returns aligned structures, so allocate in u64 units.
         let mut buffer = vec![0u64; (bytes as usize).div_ceil(8)];
         let mut size = (buffer.len() * 8) as u32;
         let status = unsafe {
@@ -252,15 +236,10 @@ pub fn system_dns() -> crate::domain::errors::Result<Vec<String>> {
     }
     Err(error())
 }
-/// Read-only confirmation that Xray installed the default route on its own adapter.
-/// An unreadable table is not treated as ready.
 pub fn tunnel_ready() -> bool {
     tunnel_route_exists(AF_INET) == Some(true)
 }
 
-/// Whether a physical adapter has an IPv6 default route. Without one, a tunnel
-/// `::/0` invents IPv6 connectivity: browsers then prefer AAAA records, direct
-/// rules have no IPv6 path, and Xray cannot match processes on TUN IPv6 flows.
 pub fn physical_ipv6_available() -> bool {
     let tunnel = tunnel_luid().map(|luid| unsafe { luid.Value });
     unsafe {
@@ -277,9 +256,6 @@ pub fn physical_ipv6_available() -> bool {
         found
     }
 }
-/// Name of the adapter that carries the best IPv4 default route outside LumenTun:
-/// where traffic leaves the PC while the tunnel is up. `None` when there is no
-/// such route or the table cannot be read.
 pub fn physical_interface() -> Option<String> {
     use windows_sys::Win32::NetworkManagement::IpHelper::{
         ConvertInterfaceLuidToAlias, GetIpInterfaceEntry, InitializeIpInterfaceEntry,
@@ -293,7 +269,6 @@ pub fn physical_interface() -> Option<String> {
         }
         let entries =
             std::slice::from_raw_parts((*table).Table.as_ptr(), (*table).NumEntries as usize);
-        // Windows ranks a route by its own metric plus the metric of its interface.
         let best = entries
             .iter()
             .filter(|route| {
@@ -315,7 +290,6 @@ pub fn physical_interface() -> Option<String> {
             .map(|route| route.InterfaceLuid);
         FreeMibTable(table as _);
         let luid = best?;
-        // IF_MAX_STRING_SIZE characters and the terminator.
         let mut alias = [0u16; 257];
         if ConvertInterfaceLuidToAlias(&luid, alias.as_mut_ptr(), alias.len()) != 0 {
             return None;
@@ -324,8 +298,6 @@ pub fn physical_interface() -> Option<String> {
         Some(String::from_utf16_lossy(&alias[..length]))
     }
 }
-/// Default route owned by the tunnel adapter. Other prefixes and other
-/// interfaces stay untouched.
 pub(crate) fn is_lumen_default_route(
     interface_luid: u64,
     prefix_length: u8,
@@ -334,10 +306,6 @@ pub(crate) fn is_lumen_default_route(
     interface_luid == tunnel_luid && prefix_length == 0
 }
 
-/// `Some(true)` means a Lumen default route is present. `Some(false)` means the
-/// table was readable and that route is gone, including when the adapter itself
-/// is gone. `None` means the table could not be read: that is not evidence the
-/// route is gone, and callers must not tear the tunnel down on it.
 fn tunnel_route_exists(family: u16) -> Option<bool> {
     let Some(luid) = tunnel_luid() else {
         return Some(false);
@@ -361,20 +329,14 @@ fn tunnel_route_exists(family: u16) -> Option<bool> {
     }
 }
 
-/// Both families were read and neither still has a Lumen default route.
-/// A failed read stays `false` so a cleanup path will not kill Xray on a guess.
 pub(crate) fn defaults_absent_from_reads(ipv4: Option<bool>, ipv6: Option<bool>) -> bool {
     ipv4 == Some(false) && ipv6 == Some(false)
 }
 
-/// No default route remains on LumenTun. A missing adapter counts as clear:
-/// Windows drops routes that belonged to an interface that no longer exists.
 pub fn tunnel_defaults_absent() -> bool {
     defaults_absent_from_reads(tunnel_route_exists(AF_INET), tunnel_route_exists(AF_INET6))
 }
 
-/// Default routes are gone and, when the adapter still exists, it no longer
-/// outranks a physical interface.
 pub fn routes_released() -> bool {
     if !tunnel_defaults_absent() {
         return false;
@@ -397,9 +359,6 @@ pub fn routes_released() -> bool {
     }
 }
 
-/// Delete every default route Windows actually installed on LumenTun, then
-/// push the adapter behind physical interfaces. Success is a second read of
-/// the routing table, not the status of a single delete.
 pub fn release_lumen_routes() -> crate::domain::errors::Result<()> {
     use crate::domain::errors::BackendError;
     let Some(luid) = tunnel_luid() else {
@@ -491,7 +450,6 @@ fn lower_tunnel_priority(luid: NET_LUID_LH) -> crate::domain::errors::Result<()>
     Ok(())
 }
 
-/// The prepared adapter must not own default routes or outrank ordinary adapters.
 pub fn standby_isolated() -> bool {
     use windows_sys::Win32::NetworkManagement::IpHelper::{
         GetIpInterfaceEntry, InitializeIpInterfaceEntry, MIB_IPINTERFACE_ROW,
@@ -515,7 +473,6 @@ pub fn standby_isolated() -> bool {
     }
 }
 
-/// A prepared tunnel has an initialized interface but no system default route.
 pub fn tunnel_adapter_ready() -> bool {
     use windows_sys::Win32::NetworkManagement::IpHelper::{
         GetIpInterfaceEntry, InitializeIpInterfaceEntry, MIB_IPINTERFACE_ROW,
@@ -537,16 +494,12 @@ pub fn tunnel_adapter_ready() -> bool {
 fn set_tunnel_interface(
     interface: &mut windows_sys::Win32::NetworkManagement::IpHelper::MIB_IPINTERFACE_ROW,
 ) -> u32 {
-    // GetIpInterfaceEntry can return an IPv4 SitePrefixLength that the setter
-    // rejects. Windows requires zero when writing an IPv4 interface row.
     if interface.Family == AF_INET {
         interface.SitePrefixLength = 0;
     }
     unsafe { windows_sys::Win32::NetworkManagement::IpHelper::SetIpInterfaceEntry(interface) }
 }
 
-/// Owns only the two default routes created for a prepared TUN session.
-/// The helper drops them before it acknowledges a disconnect.
 pub struct TunnelRoutes {
     luid: NET_LUID_LH,
     rows: Vec<windows_sys::Win32::NetworkManagement::IpHelper::MIB_IPFORWARD_ROW2>,
@@ -562,8 +515,6 @@ impl TunnelRoutes {
         };
         let luid = tunnel_luid()
             .ok_or_else(|| BackendError::new("TUN_FAILED", "Tunnel adapter is unavailable"))?;
-        // Windows also uses interface priority when choosing DNS and application
-        // sockets. A prepared adapter must rank behind the physical network.
         for family in [AF_INET, AF_INET6] {
             let mut interface = MIB_IPINTERFACE_ROW::default();
             unsafe {
@@ -666,9 +617,6 @@ impl TunnelRoutes {
             }
             self.rows.push(route);
         }
-        // Windows can publish the new default routes before GetBestRoute2
-        // starts selecting them. A single immediate check used to reject a
-        // healthy server switch and force a second, slow helper startup.
         let mut last_conflict = None;
         for attempt in 0..30 {
             last_conflict = tunnel_route_conflict();
@@ -694,8 +642,6 @@ impl TunnelRoutes {
     }
 
     pub fn deactivate(&mut self) -> crate::domain::errors::Result<()> {
-        // Drop every default route on the adapter Windows currently has, including
-        // rows that no longer match the values passed to CreateIpForwardEntry2.
         self.active = false;
         match release_lumen_routes() {
             Ok(()) => {
@@ -704,8 +650,6 @@ impl TunnelRoutes {
                 Ok(())
             }
             Err(error) => {
-                // Keep a sentinel so activate() will not install another default
-                // route on top of one that is still in the table.
                 if self.rows.is_empty() {
                     self.rows.push(windows_sys::Win32::NetworkManagement::IpHelper::MIB_IPFORWARD_ROW2::default());
                 }
@@ -715,8 +659,6 @@ impl TunnelRoutes {
     }
 }
 
-/// Check the route Windows would actually select, without binding it to our adapter.
-/// A competing VPN can leave our defaults installed but shadow them with split routes.
 pub fn verify_tunnel_routes() -> crate::domain::errors::Result<()> {
     if let Some(reason) = tunnel_route_conflict() {
         return Err(route_conflict_error(reason));

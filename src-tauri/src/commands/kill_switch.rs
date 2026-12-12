@@ -1,6 +1,3 @@
-//! Settings > Kill switch: programs that may reach the network only through
-//! Lumen. Windows only; see platform::kill_switch, and kill_switch_scope for
-//! the versions and the programs a listed one starts.
 #[cfg(windows)]
 use crate::storage::repository::KillSwitch;
 use crate::{
@@ -11,30 +8,20 @@ use std::sync::Arc;
 #[cfg(windows)]
 use std::{collections::HashSet, path::Path, time::Duration, time::Instant};
 
-// Other platforms only name these types in their (refusing) commands.
 #[cfg_attr(not(windows), allow(dead_code))]
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KillSwitchApp {
     pub path: String,
     pub name: String,
-    /// No version of the program is installed, or its disk is not connected.
-    /// A filter it had stays for this path.
     pub missing: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
-    /// The listed program that started this one: Lumen added it as a part of
-    /// that program.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub origin: Option<String>,
-    /// A version installed since the filters were, which Windows does not
-    /// block yet: the service could not take it without a permission prompt.
     pub unprotected: bool,
 }
 
-/// A program a listed one started that is not a part of it, such as node.exe:
-/// a filter would block it for every program that runs it, so only the user
-/// adds it.
 #[cfg_attr(not(windows), allow(dead_code))]
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -50,7 +37,6 @@ pub struct KillSwitchSuggestion {
 #[derive(Clone, Debug, Default, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GuardStatusDto {
-    /// `"off" | "allowed" | "checking" | "blocked"`
     pub state: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub country: Option<String>,
@@ -74,11 +60,8 @@ pub struct KillSwitchStatusDto {
 pub struct KillSwitchDto {
     pub enabled: bool,
     pub apps: Vec<KillSwitchApp>,
-    /// Whether Windows holds the filters; absent when neither Lumen nor the
-    /// service could tell (see `get_kill_switch_status`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub active: Option<bool>,
-    /// Some program on the list is not blocked yet (`unprotected`).
     pub pending: bool,
     pub suggestions: Vec<KillSwitchSuggestion>,
     pub freeze_processes: bool,
@@ -89,20 +72,12 @@ pub struct KillSwitchDto {
     pub guard: Option<GuardStatusDto>,
 }
 
-/// What Lumen learned this session; the filters themselves are in Windows.
 #[cfg(windows)]
 struct Runtime {
-    /// The files last sent to the service while it did not take them, and
-    /// when to try again without a change.
     failed: Option<(Vec<String>, Instant)>,
-    /// Listed programs (lower case) with a version the filters do not cover,
-    /// while the service does not take it.
     unprotected: HashSet<String>,
-    /// Whether Windows held the filters at the last change.
     active: Option<bool>,
-    /// Last live guard status reported by the service.
     guard: Option<GuardStatusDto>,
-    /// Path and origin of programs listed ones started, newest first.
     suggestions: Vec<(String, String)>,
 }
 
@@ -147,10 +122,8 @@ fn apply_options(settings: &KillSwitch) -> crate::platform::kill_switch::ApplyOp
     }
 }
 
-/// How often Lumen looks for new versions and programs listed ones start.
 #[cfg(windows)]
 const SURVEY: Duration = Duration::from_secs(3);
-/// How long Lumen waits to offer the service the same files again.
 #[cfg(windows)]
 const RETRY: Duration = Duration::from_secs(300);
 #[cfg(windows)]
@@ -166,7 +139,6 @@ fn file_name(path: &str) -> String {
         .unwrap_or_else(|| path.to_owned())
 }
 
-/// `active` is what the service reported, if it was asked.
 #[cfg(windows)]
 async fn describe(settings: KillSwitch, active: Option<bool>) -> Result<KillSwitchDto> {
     use crate::platform::{
@@ -229,7 +201,6 @@ async fn save(state: &AppState, settings: KillSwitch) -> Result<()> {
     Ok(())
 }
 
-/// Settings and the list, without asking the service: Settings opens on it.
 #[cfg(windows)]
 #[tauri::command]
 pub async fn get_kill_switch(state: tauri::State<'_, Arc<AppState>>) -> Result<KillSwitchDto> {
@@ -237,9 +208,6 @@ pub async fn get_kill_switch(state: tauri::State<'_, Arc<AppState>>) -> Result<K
     describe(settings, None).await
 }
 
-/// Whether Windows holds the filters and the live guard state. Lumen runs
-/// without administrator rights and may not read them, so the service is asked;
-/// it is started if needed but never installed.
 #[cfg(windows)]
 #[tauri::command]
 pub async fn get_kill_switch_status() -> Result<KillSwitchStatusDto> {
@@ -261,12 +229,9 @@ pub async fn get_kill_switch_status() -> Result<KillSwitchStatusDto> {
     Ok(KillSwitchStatusDto { active, guard })
 }
 
-/// Changes are serialized: each one replaces every filter.
 #[cfg(windows)]
 static CHANGE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// The files the filters and guard name for `apps`: each program, every
-/// installed version of it, and sibling `.exe` files in its dedicated folder.
 #[cfg(windows)]
 fn targets(apps: &[String]) -> Vec<String> {
     use crate::platform::{
@@ -292,14 +257,11 @@ fn targets(apps: &[String]) -> Vec<String> {
         .chain(versions.iter())
         .flat_map(|app| scope::folder_executables(app))
         .map(|path| path.to_string_lossy().into_owned())
-        .filter(|path| kill_switch::validate(std::slice::from_ref(path), windows.as_deref(), &own).is_ok())
+        .filter(|path| {
+            kill_switch::validate(std::slice::from_ref(path), windows.as_deref(), &own).is_ok()
+        })
         .collect();
-    for path in apps
-        .iter()
-        .cloned()
-        .chain(versions)
-        .chain(folder_exes)
-    {
+    for path in apps.iter().cloned().chain(versions).chain(folder_exes) {
         if seen.insert(scope::lower(&path)) {
             result.push(path);
         }
@@ -314,7 +276,6 @@ fn targets(apps: &[String]) -> Vec<String> {
     result
 }
 
-/// The lower-case paths the filters cover after the service took `targets`.
 #[cfg(windows)]
 fn covered(targets: &[String], missing: &[String]) -> Vec<String> {
     use crate::platform::kill_switch_scope::lower;
@@ -326,8 +287,6 @@ fn covered(targets: &[String], missing: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// The settings after the user saved `apps`: Lumen's notes on programs that
-/// stay are kept, and a program taken off the list is not added again.
 #[cfg(windows)]
 fn edited(previous: &KillSwitch, enabled: bool, apps: Vec<String>) -> KillSwitch {
     use crate::platform::kill_switch_scope::{lower, Program};
@@ -379,7 +338,6 @@ pub async fn set_kill_switch(
     }
     let own: Vec<_> = std::env::current_exe().into_iter().collect();
     let apps = kill_switch::validate(&apps, kill_switch::windows_directory().as_deref(), &own)?;
-    // One entry per program: another version of a listed one is the same.
     let mut listed: Vec<Program> = Vec::new();
     let apps: Vec<String> = apps
         .into_iter()
@@ -403,9 +361,6 @@ pub async fn set_kill_switch(
     if let Some(countries) = blocked_countries {
         settings.blocked_countries = kill_switch_guard::normalize_countries(&countries);
     }
-    // Filters exist only for a list that is switched on. Editing the list while
-    // the switch is off, or switching on an empty one, needs no administrator
-    // rights. Saving an unchanged list that is on installs it again.
     let wanted = if enabled && !settings.apps.is_empty() {
         let apps = settings.apps.clone();
         tokio::task::spawn_blocking(move || targets(&apps))
@@ -423,9 +378,6 @@ pub async fn set_kill_switch(
         guard_status = Some(guard_dto(applied.guard));
         applied.active
     } else {
-        // Windows should hold no filters. Ones Lumen does not know about (its
-        // settings were lost, or not saved after a change) are removed when the
-        // service can do it without asking.
         match kill_switch::request(Vec::new(), options, false).await {
             Ok(applied) => {
                 settings.filtered = Some(Vec::new());
@@ -454,8 +406,6 @@ pub async fn set_kill_switch(
     describe(settings, active).await
 }
 
-/// Immediately unlocks every locked file, resumes every frozen process, removes
-/// WFP filters, and turns the kill switch off.
 #[cfg(windows)]
 #[tauri::command]
 pub async fn emergency_unlock_kill_switch(
@@ -482,8 +432,6 @@ pub async fn emergency_unlock_kill_switch(
     describe(settings, Some(false)).await
 }
 
-/// Takes a suggested program off the suggestions for good; adding it to the
-/// list brings it back.
 #[cfg(windows)]
 #[tauri::command]
 pub async fn dismiss_kill_switch_suggestion(
@@ -508,19 +456,14 @@ pub async fn dismiss_kill_switch_suggestion(
     describe(settings, None).await
 }
 
-/// What one look at the disk and the running programs found.
 #[cfg(windows)]
 struct Survey {
     settings: KillSwitch,
-    /// Programs listed ones started that are not a part of them: path and origin.
     suggestions: Vec<(String, String)>,
     targets: Vec<String>,
-    /// For each listed program (lower case), its installed files (lower case).
     installed: Vec<(String, Vec<String>)>,
 }
 
-/// Each program whose file is gone moves to its newest installed version: an
-/// update put it in a new folder. Two entries that became one program merge.
 #[cfg(windows)]
 fn follow_updates(settings: &mut KillSwitch, newest: impl Fn(&str) -> Option<String>) {
     use crate::platform::kill_switch_scope::{lower, Program};
@@ -544,8 +487,6 @@ fn follow_updates(settings: &mut KillSwitch, newest: impl Fn(&str) -> Option<Str
     settings.apps = apps;
 }
 
-/// Adds the programs listed ones started that are a part of them, and returns
-/// the rest as suggestions. `allowed` refuses what cannot be blocked.
 #[cfg(windows)]
 fn adopt(
     settings: &mut KillSwitch,
@@ -626,9 +567,6 @@ fn survey(mut settings: KillSwitch) -> Survey {
     }
 }
 
-/// One look: new versions, programs listed ones started, and the filters
-/// brought up to date when the service can do it without asking. Whether the
-/// page should show something new.
 #[cfg(windows)]
 async fn pass(state: &AppState) -> bool {
     use crate::platform::kill_switch_scope::{lower, Program};
@@ -652,7 +590,6 @@ async fn pass(state: &AppState) -> bool {
         return false;
     };
     let mut next = survey.settings;
-    // Settings saved before Lumen kept `filtered`: the filters name the list.
     let known = |next: &KillSwitch| -> HashSet<String> {
         match &next.filtered {
             Some(filtered) => filtered.iter().cloned().collect(),
@@ -669,8 +606,6 @@ async fn pass(state: &AppState) -> bool {
             .map(|(app, _)| app.clone())
             .collect()
     };
-    // Filters of files no longer installed are dropped too; that alone never
-    // shows a warning.
     let stale = !filtered.is_subset(&wanted) || !uncovered(&filtered).is_empty();
     let due = stale
         && runtime(|runtime| match &runtime.failed {
@@ -742,7 +677,6 @@ async fn pass(state: &AppState) -> bool {
                 && Path::new(path).is_file()
         });
         runtime.suggestions.truncate(SUGGESTIONS);
-        // Order alone is no news.
         let paths = |list: &[(String, String)]| -> HashSet<String> {
             list.iter().map(|(path, _)| lower(path)).collect()
         };
@@ -751,12 +685,6 @@ async fn pass(state: &AppState) -> bool {
     shown
 }
 
-/// Keeps the filters in step with what is installed and running while the
-/// switch is on: a new version of a listed program is added as soon as it is
-/// installed, and so is a part of one that it starts (see kill_switch_scope).
-/// The first look, at launch, also reinstalls filters a program that was
-/// missing lacked. The filters are persistent, so a service that cannot be
-/// reached (an update of Lumen waits for its prompt) leaves them in place.
 #[cfg(windows)]
 pub fn watch(state: Arc<AppState>, app: tauri::AppHandle) {
     use tauri::Emitter;
@@ -857,7 +785,6 @@ mod tests {
             suggestions,
             vec![(NODE.to_owned(), "studio.exe".to_owned())]
         );
-        // What cannot be blocked, or was taken off the list, is left alone.
         let mut settings = list(&[STUDIO]);
         settings.ignored = vec![CLI.to_lowercase()];
         let found = vec![(CLI.to_owned(), 0), (NODE.to_owned(), 0)];
@@ -874,7 +801,6 @@ mod tests {
         let settings = edited(&previous, true, vec![STUDIO.to_owned()]);
         assert!(settings.origins.is_empty());
         assert_eq!(settings.ignored, vec![CLI.to_lowercase()]);
-        // Adding it again, in any version, takes it off the ignored list.
         let newer = CLI.replace("2.1.335", "2.2.0");
         let settings = edited(&settings, true, vec![STUDIO.to_owned(), newer]);
         assert!(settings.ignored.is_empty());
@@ -904,14 +830,11 @@ mod tests {
                 .map(String::as_str),
             Some("app.exe")
         );
-        // A program still in its place stays there.
         let mut settings = list(&[&new]);
         follow_updates(&mut settings, |_| Some(old.clone()));
         assert_eq!(settings.apps, vec![new]);
     }
 
-    /// `LUMEN_LISTED`: a running program. Prints what a look at this machine
-    /// adds and suggests. Run with `--ignored --nocapture`.
     #[test]
     #[ignore = "needs a running program named by LUMEN_LISTED"]
     fn surveys_this_machine() {
@@ -924,11 +847,6 @@ mod tests {
         assert!(found.targets.len() >= found.settings.apps.len());
     }
 
-    /// Installs real filters for a copy of curl with a version in its path,
-    /// then updates it the way installers do: a new version folder, the old
-    /// one removed. The look Lumen takes every few seconds moves the list to
-    /// the new version and filters it. Needs an elevated shell and internet
-    /// access; `LUMEN_PHYSICAL_IP` as for kill_switch_blocks_a_listed_program.
     #[test]
     #[ignore]
     fn a_new_version_is_blocked_too() {
@@ -943,7 +861,6 @@ mod tests {
             std::fs::copy(r"C:\Windows\System32\curl.exe", &curl).unwrap();
             curl
         };
-        // Online: through LumenTun if there is one, else at all.
         let online = |curl: &Path| {
             let mut command = std::process::Command::new(curl);
             command.args(["-sS", "-o", "NUL", "--max-time", "8"]);

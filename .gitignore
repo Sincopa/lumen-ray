@@ -19,6 +19,7 @@ dist/
 dist-ssr/
 
 # Test & verification artifacts
+/tests/
 test-results/
 playwright-report/
 artifacts/

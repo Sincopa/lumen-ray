@@ -1,7 +1,3 @@
-//! Several Lumen copies can live on one PC: the installed one and portable builds
-//! of other versions. They share one data directory, so only one runs at a time,
-//! and it is the newest. A launch hands over to the newest copy Lumen has seen,
-//! and a newer launch replaces an older running instance instead of focusing it.
 use std::{
     ffi::c_void,
     os::windows::ffi::OsStrExt,
@@ -20,17 +16,13 @@ use windows_sys::Win32::{
     UI::WindowsAndMessaging::{FindWindowW, GetWindowThreadProcessId},
 };
 
-/// Set on a copy that was started by an older one, so it never hands over again.
 const HANDED_OFF: &str = "LUMEN_HANDED_OFF";
-/// Executables of every copy that has run, newest or not.
 const REGISTRY: &str = "installations.json";
-/// Graceful shutdown disconnects first; the exit path itself allows 25 s.
 const GRACEFUL_EXIT_MS: u32 = 30_000;
 
 type Version = [u16; 4];
 
 struct Handle(HANDLE);
-// A kernel handle may be used and closed from any thread.
 unsafe impl Send for Handle {}
 impl Drop for Handle {
     fn drop(&mut self) {
@@ -49,7 +41,6 @@ fn handoff_event(identifier: &str) -> Vec<u16> {
     wide(&format!("Local\\{identifier}-handoff"))
 }
 
-/// File version from the executable's resources; tauri-build writes the app version there.
 fn file_version(path: &Path) -> Option<Version> {
     let name: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
     unsafe {
@@ -99,7 +90,6 @@ fn same_file(left: &Path, right: &Path) -> bool {
     }
 }
 
-/// Records this copy and returns the known copies that still exist.
 fn register(data: &Path, current: &Path) -> Vec<PathBuf> {
     let path = data.join(REGISTRY);
     let mut known: Vec<PathBuf> = std::fs::read(&path)
@@ -116,7 +106,6 @@ fn register(data: &Path, current: &Path) -> Vec<PathBuf> {
     known
 }
 
-/// Process id of the running instance, from the single-instance plugin's window.
 fn running_instance(identifier: &str) -> Option<u32> {
     let class = wide(&format!("{identifier}-sic"));
     let title = wide(&format!("{identifier}-siw"));
@@ -144,9 +133,6 @@ fn process_path(process: &Handle) -> Option<PathBuf> {
     )))
 }
 
-/// Closes an older running instance. Versions with the handoff event disconnect
-/// and restore the system proxy themselves; older ones are ended, and the
-/// network journal is recovered when this instance opens its state.
 fn replace_older(identifier: &str, pid: u32, version: Version) {
     let process = unsafe {
         OpenProcess(
@@ -156,7 +142,6 @@ fn replace_older(identifier: &str, pid: u32, version: Version) {
         )
     };
     if process.is_null() {
-        // An elevated instance cannot be closed from here; it keeps the focus.
         return;
     }
     let process = Handle(process);
@@ -184,10 +169,7 @@ fn replace_older(identifier: &str, pid: u32, version: Version) {
     }
 }
 
-/// Runs before Tauri starts. Either returns to start this copy, or exits after
-/// the newest copy was started in its place.
 pub fn launch_newest(identifier: &str) {
-    // A development build must never take over an installed Lumen.
     if cfg!(debug_assertions) {
         return;
     }
@@ -220,7 +202,6 @@ pub fn launch_newest(identifier: &str) {
     }
 }
 
-/// Lets a newer copy ask this instance to exit through the normal cleanup path.
 pub fn listen_for_handoff(app: tauri::AppHandle, identifier: &str) {
     let name = handoff_event(identifier);
     let event = unsafe { CreateEventW(std::ptr::null(), 1, 0, name.as_ptr()) };

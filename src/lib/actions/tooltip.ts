@@ -1,17 +1,6 @@
 import { shaderSettings } from '../stores/shaderSettings.svelte';
 import { isAndroid } from '../platform';
 
-/**
- * Svelte action that renders a custom tooltip above the element on hover/focus.
- * Usage: <button use:tooltip={label}>
- *
- * Hidden when shaderSettings.tooltipsEnabled is false.
- * The tail is a CSS border triangle, so it fades with the body.
- *
- * The first tooltip waits a moment so a passing pointer does not set it off.
- * Once one has been shown, its neighbours open at once and without animation,
- * so sweeping along the nav reads labels instead of replaying the entrance.
- */
 const SHOW_DELAY = 300;
 const WARM_WINDOW = 300;
 let lastVisibleAt = 0;
@@ -21,7 +10,6 @@ function isWarm() {
 }
 
 export function tooltip(node: HTMLElement, text: string) {
-	// A tap emulates hover on Android, which would leave a label over the finger.
 	if (isAndroid) return { update() {}, destroy() {} };
 	let tip: HTMLDivElement | null = null;
 	let raf = 0;
@@ -40,13 +28,11 @@ export function tooltip(node: HTMLElement, text: string) {
 	}
 
 	function handleFocus() {
-		// Clicking focuses the button too; only keyboard focus shows the label.
 		if (node.matches(':focus-visible')) create();
 	}
 
 	function create(instant = false) {
 		if (tip || !text) return;
-		// Respect the "show tooltips" setting
 		if (!shaderSettings.tooltipsEnabled) return;
 
 		tip = document.createElement('div');
@@ -57,7 +43,6 @@ export function tooltip(node: HTMLElement, text: string) {
       <div class="custom-tooltip__tail"></div>
     `;
 
-		// Inject into the closest positioned ancestor so absolute positioning works
 		const parent = node.closest('.app-viewport') ?? document.body;
 		parent.appendChild(tip);
 
@@ -65,10 +50,8 @@ export function tooltip(node: HTMLElement, text: string) {
 		lastVisibleAt = performance.now();
 		if (instant) return;
 
-		// Grow out of the button below it (transform-origin: bottom center).
 		tip.style.opacity = '0';
 		tip.style.transform = 'scale(0.96)';
-		// Double-RAF so the initial state is painted before the transition starts
 		raf = requestAnimationFrame(() => {
 			raf = requestAnimationFrame(() => {
 				if (!tip) return;
@@ -89,7 +72,6 @@ export function tooltip(node: HTMLElement, text: string) {
 		const tipW = tip.offsetWidth || 100;
 		const tipH = tip.offsetHeight || 48;
 
-		// Centre above the node; clamp to viewport horizontal bounds
 		let left = nRect.left - pRect.left + nRect.width / 2 - tipW / 2;
 		const top = nRect.top - pRect.top - tipH - 6;
 
@@ -105,7 +87,6 @@ export function tooltip(node: HTMLElement, text: string) {
 		timer = 0;
 		if (tip) {
 			lastVisibleAt = performance.now();
-			// Leaves faster than it came, back towards the button.
 			tip.style.transition =
 				'opacity 100ms var(--ease-out), transform 100ms var(--ease-out)';
 			tip.style.opacity = '0';

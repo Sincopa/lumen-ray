@@ -1,5 +1,3 @@
-//! Automatic routing in the generated Xray config and in the rule order.
-
 use crate::{
     services::auto_routing::PRESET,
     storage::repository::{Repository, Rule, RuleMatcher},
@@ -173,9 +171,6 @@ fn domain_inputs_normalize_urls_prefixes_ports_and_subdomains() {
     assert!(config::domain_rule("bad host").is_err());
 }
 
-/// The real core accepts the configuration, names the outbound of every
-/// connection at the `info` level, and the direct check inbound leaves directly
-/// even where the VPN would carry the destination.
 #[cfg(any(windows, target_os = "macos"))]
 #[tokio::test]
 async fn the_core_reports_routes_and_the_direct_check_skips_the_vpn() {
@@ -208,7 +203,6 @@ async fn the_core_reports_routes_and_the_direct_check_skips_the_vpn() {
         ..Default::default()
     };
     repo.settings.auto_routing = true;
-    // Without the LAN bypass, only the check route can send loopback direct.
     repo.settings.bypass_lan = false;
     let (proxy_port, metrics_port) = crate::engine::xray::ports().unwrap();
     let mut config = serde_json::to_value(
@@ -218,7 +212,6 @@ async fn the_core_reports_routes_and_the_direct_check_skips_the_vpn() {
     crate::engine::xray::validate(&core, &serde_json::to_vec(&config).unwrap())
         .await
         .unwrap();
-    // An inert VPN: a request that reaches the target went direct.
     for outbound in config["outbounds"].as_array_mut().unwrap() {
         if outbound["tag"] == "proxy" {
             *outbound = serde_json::json!({"tag":"proxy","protocol":"blackhole"});

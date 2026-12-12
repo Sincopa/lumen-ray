@@ -1,6 +1,3 @@
-//! A server is skipped only when Xray cannot run it or when it asks to turn
-//! certificate checks off. Settings Lumen does not model must never hide a
-//! server: they travel to the core in the provider's own outbound.
 use super::*;
 use serde_json::{json, Value};
 
@@ -11,7 +8,6 @@ fn reality_link(extra_query: &str) -> String {
     format!("vless://{ID}@203.0.113.10:443?type=tcp&security=reality&sni=www.apple.com&fp=firefox&pbk={KEY}&sid=abcd&flow=xtls-rprx-vision&encryption=none{extra_query}#Reality")
 }
 
-/// The CDN host of a whitelist subscription: XHTTP over TLS with `extra`.
 fn xhttp_extra_link() -> String {
     let extra = json!({
         "uplinkHTTPMethod": "GET",
@@ -37,8 +33,6 @@ fn reality_outbound() -> Value {
     })
 }
 
-/// An auto server whose first member is a loopback placeholder and whose real
-/// members all use settings Lumen does not model.
 fn provider_group() -> Value {
     json!({
         "remarks": "Белые списки | DE",
@@ -107,7 +101,6 @@ fn unknown_link_keys_never_hide_a_server_or_change_its_id() {
     assert_eq!(reality["spiderX"], "/home");
     assert_eq!(reality["mldsa65Verify"], "verify-key");
 
-    // Lumen's defaults are the strict ones; asking to skip certificate checks still skips.
     assert!(uri::parse(&reality_link("&allowInsecure=1"), "sub").is_err());
     assert!(uri::parse("trojan://password@example.com:443?insecure=true", "sub").is_err());
 }
@@ -272,7 +265,6 @@ fn wireguard_with_newer_options_stays_listed() {
     assert_eq!(built["settings"]["workers"], 2);
 }
 
-/// The servers above, as the bundled core runs them.
 #[tokio::test]
 async fn bundled_core_runs_provider_outbounds() {
     let directory = tempfile::tempdir().unwrap();
@@ -314,8 +306,6 @@ fn xray_json_node(outbound: &Value) -> crate::domain::node::VpnNode {
     parsed.nodes.remove(0)
 }
 
-/// What Lumen still cannot run is counted on the subscription card, so a
-/// server never disappears without a trace again.
 #[tokio::test]
 async fn skipped_servers_are_counted_on_the_card() {
     let temp = tempfile::tempdir().unwrap();

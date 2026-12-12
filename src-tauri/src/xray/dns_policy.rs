@@ -68,10 +68,6 @@ pub fn build(
             servers.push(server);
         }
     };
-    // The server list is fixed for the life of the process. Mode switches and
-    // rule edits then replace routing only, so Xray does not restart the tunnel.
-    // Sniffed domains follow the new route immediately; category-ru and local
-    // names keep a direct resolver, and everything else uses the proxy resolver.
     add_group(
         &direct,
         vec![

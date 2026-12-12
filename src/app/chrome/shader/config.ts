@@ -1,4 +1,3 @@
-/** Approved Shader Lab preset; the center is normalized to the viewport. */
 export const shaderConfig = {
 	nucleiCount: 4,
 	nucleiSize: 2.24,
@@ -37,7 +36,6 @@ export const shaderConfig = {
 	centerY: 0.5,
 } as const;
 
-/** GLSL uses window-width units with its origin at the top center. */
 export function shaderCenter(width: number, height: number) {
 	return {
 		x: shaderConfig.centerX - 0.5,

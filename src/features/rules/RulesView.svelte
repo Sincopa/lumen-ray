@@ -40,9 +40,7 @@
 
 	interface Props {
 		onChromeChange?: (mode: 'default' | 'selection' | 'picker') => void;
-		/** Selection mode hands delete and done to the bottom bar. */
 		onSelectionChange?: (bar: SelectionBar | null) => void;
-		/** The list screen gives the bottom bar its presets button. */
 		onPresetsChange?: (open: (() => void) | null) => void;
 	}
 
@@ -50,7 +48,6 @@
 
 	const catalogStore = catalog.state;
 
-	// Local state
 	let selectMode = $state(false);
 	let selectingRule = $state<Rule | null>(null);
 	let pendingServerId = $state('');
@@ -62,12 +59,10 @@
 	let selected = $state<string[]>([]);
 	let error = $state('');
 	let showPresets = $state(false);
-	/** Keys of the rule groups the user opened. */
 	let expanded = $state<string[]>([]);
 	let confirmSwitchToRules = $state(false);
 	let switchReason = $state<'preset' | 'catchAll'>('preset');
 
-	// Derived state
 	const serversById = $derived(
 		new Map($catalogStore.servers.map((server) => [server.id, server])),
 	);
@@ -96,7 +91,6 @@
 				)
 			: $catalogStore.rules,
 	);
-	// A search shows every matching rule on its own row.
 	const listItems: RuleListItem[] = $derived(
 		normalizedQuery
 			? filtered.map((rule) => ({ type: 'rule', rule }))
@@ -111,7 +105,6 @@
 				.filter((id): id is string => Boolean(id)),
 		),
 	);
-	// One catch-all per list: it decides where everything unmatched goes.
 	const manualCatchAllId = $derived(
 		$catalogStore.rules.find((r) => r.matcher === 'final' && !r.presetId)?.id,
 	);
@@ -122,7 +115,6 @@
 		),
 	);
 
-	/** What the rule row shows as its server; geo and catch-all rows get their own label. */
 	function serverLabel(
 		rule: Rule,
 		server: Server | undefined,
@@ -153,7 +145,6 @@
 		);
 	});
 
-	// The list screen fills the shared header; App hides it on the other screens.
 	const headerOwner = {};
 	$effect(() => {
 		tabHeader.claim(headerOwner, {
@@ -188,7 +179,6 @@
 		);
 	});
 
-	// Sub-screens push in from the side they logically live on.
 	const screenDepth: Record<string, number> = {
 		list: 0,
 		presets: 1,
@@ -210,8 +200,6 @@
 					? 'presets'
 					: 'list',
 	);
-	// Read by both the entering and the leaving screen, so it is worked out
-	// once per change, before the DOM swaps them.
 	let rulesDir = $state(1);
 	let shownScreen = 'list';
 	$effect.pre(() => {
@@ -222,7 +210,6 @@
 		shownScreen = next;
 	});
 
-	// Action handlers
 	async function pickServer(server: { id: string }) {
 		if (!selectingRule) return;
 		pendingServerId = server.id;
@@ -248,7 +235,6 @@
 		return t(groupLabelKeys[group.kind], { count: group.rules.length });
 	}
 
-	/** One rule that stands for the whole group in the shared row controls. */
 	function groupRow(group: RuleGroup): Rule {
 		return {
 			...group.rules[0],
@@ -297,7 +283,6 @@
 			name: '',
 			matcher: 'domain',
 			isDomain: true,
-			// New rules follow the current subscription server, not a fixed one.
 			serverId: 'subscription',
 			enabled: true,
 		};
@@ -369,7 +354,6 @@
 			} else {
 				await catalog.saveRule(updated);
 			}
-			// The catch-all only applies in Rules mode.
 			if (
 				!Array.isArray(updated) &&
 				updated.matcher === 'final' &&
@@ -531,7 +515,6 @@
 				aria-label={t('rules.title')}
 			>
 				{#if selectMode}
-					<!-- Selection replaces the header with "Select all". -->
 					<div class="select-all-row" transition:rise={{ y: -8 }}>
 						<button
 							type="button"
@@ -664,9 +647,6 @@
 		padding: 0 16px;
 	}
 
-	/* The list sits under the shared header, which floats over the top. In
-	   selection mode "Select all" takes the header's place, so the list does
-	   not move. */
 	.rules-view {
 		display: flex;
 		flex-direction: column;
@@ -703,7 +683,6 @@
 		letter-spacing: -0.28px;
 		text-align: center;
 	}
-	/* Figma Component 23: a 48px row, 8px above and below the 32px content. */
 	.rule-row {
 		min-height: 48px;
 		flex-shrink: 0;
@@ -724,7 +703,6 @@
 		gap: 4px;
 		flex-shrink: 0;
 	}
-	/* Figma "правила - новые": 16px padding, a 24px header and 32px rows. */
 	.rule-group {
 		display: flex;
 		flex-direction: column;
@@ -739,7 +717,6 @@
 		border-radius: 0;
 		background: none;
 	}
-	/* Its own top margin, so the height reveal also opens the 16px gap. */
 	.group-rules {
 		display: flex;
 		flex-direction: column;
@@ -747,7 +724,6 @@
 		flex-shrink: 0;
 		margin-top: 16px;
 	}
-	/* Nested names sit 4px in from the header; each keeps its own route control. */
 	.rule-group .rule-row.nested {
 		min-height: 32px;
 		padding-left: 4px;

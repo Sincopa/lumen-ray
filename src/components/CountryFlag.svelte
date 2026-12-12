@@ -112,7 +112,7 @@
 	};
 
 	interface Props {
-		countryCode?: string; // 'fi', 'nl', 'de', 'us', etc.
+		countryCode?: string;
 		size?: number;
 	}
 

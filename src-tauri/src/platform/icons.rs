@@ -1,4 +1,3 @@
-//! Local executable icons for the process picker and rule items. No executable is loaded as code.
 use base64::Engine;
 use std::{
     collections::HashMap,
@@ -70,7 +69,6 @@ fn encode_rgba_to_base64_png(width: u32, height: u32, pixels: &[u8]) -> Option<S
     Some(out)
 }
 
-/// Extract base64-encoded PNG icon from an exact filesystem path (exe, lnk, dll, etc.).
 pub fn icon(path: &str) -> Option<String> {
     if path.starts_with(r"\\") || path.contains('\0') {
         return None;
@@ -110,7 +108,7 @@ pub fn icon(path: &str) -> Option<String> {
             ) != 0
                 || SHGetFileInfoW(
                     name.as_ptr(),
-                    0x80, // FILE_ATTRIBUTE_NORMAL
+                    0x80,
                     &mut file,
                     std::mem::size_of_val(&file) as u32,
                     SHGFI_USEFILEATTRIBUTES | SHGFI_ICON | SHGFI_LARGEICON,
@@ -176,8 +174,8 @@ pub fn icon(path: &str) -> Option<String> {
         {
             return None;
         }
-        let has_alpha = pixels.chunks_exact(4).any(|pixel| pixel[3] != 0);
-        for pixel in pixels.chunks_exact_mut(4) {
+        let has_alpha = pixels.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 0);
+        for pixel in pixels.as_chunks_mut::<4>().0 {
             pixel.swap(0, 2);
             if !has_alpha {
                 pixel[3] = 255;
@@ -192,7 +190,6 @@ pub fn icon(path: &str) -> Option<String> {
     }
 }
 
-/// Locate the full executable path for an application given either its full path or file name.
 pub fn resolve_executable_path(name_or_path: &str) -> Option<PathBuf> {
     let clean = name_or_path.trim().trim_matches('"');
     if clean.is_empty() || clean.starts_with(r"\\") || clean.contains('\0') {
@@ -216,27 +213,22 @@ pub fn resolve_executable_path(name_or_path: &str) -> Option<PathBuf> {
         format!("{file_name}.exe")
     };
 
-    // 1. Check running processes
     if let Some(path) = find_in_running_processes(&file_name, &exe_name) {
         return Some(path);
     }
 
-    // 2. Check Windows Registry App Paths (HKCU, HKLM)
     if let Some(path) = find_in_app_paths(&exe_name) {
         return Some(path);
     }
 
-    // 3. Check PATH directories
     if let Some(path) = find_in_path(&file_name, &exe_name) {
         return Some(path);
     }
 
-    // 4. Check common installation directories
     if let Some(path) = find_in_common_dirs(&file_name, &exe_name) {
         return Some(path);
     }
 
-    // 5. Check Start Menu shortcuts
     if let Some(path) = find_in_start_menu(&file_name) {
         return Some(path);
     }
@@ -295,7 +287,6 @@ fn find_in_running_processes(file_name: &str, exe_name: &str) -> Option<PathBuf>
 
 fn find_in_app_paths(exe_name: &str) -> Option<PathBuf> {
     let subkey = format!(r"Software\Microsoft\Windows\CurrentVersion\App Paths\{exe_name}");
-    // 1. HKCU
     if let Ok(key) = RegKey::predef(HKEY_CURRENT_USER).open_subkey(&subkey) {
         if let Ok(val) = key.get_value::<String, _>("") {
             let clean = val.trim().trim_matches('"');
@@ -305,7 +296,6 @@ fn find_in_app_paths(exe_name: &str) -> Option<PathBuf> {
             }
         }
     }
-    // 2. HKLM
     if let Ok(key) = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(&subkey) {
         if let Ok(val) = key.get_value::<String, _>("") {
             let clean = val.trim().trim_matches('"');
@@ -315,7 +305,6 @@ fn find_in_app_paths(exe_name: &str) -> Option<PathBuf> {
             }
         }
     }
-    // 3. HKLM WOW6432Node
     let wow_subkey =
         format!(r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths\{exe_name}");
     if let Ok(key) = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(&wow_subkey) {
@@ -432,7 +421,6 @@ fn find_in_start_menu(file_name: &str) -> Option<PathBuf> {
     None
 }
 
-/// Retrieve an icon for any application name or path, with full resolution and memory caching.
 pub fn get_app_icon(name_or_path: &str) -> Option<String> {
     let clean = name_or_path.trim().trim_matches('"');
     let key = clean.to_lowercase();
@@ -470,7 +458,6 @@ pub fn get_app_icon(name_or_path: &str) -> Option<String> {
     }
 }
 
-/// Batch-resolve icons for a list of rule names/paths.
 pub fn get_rule_icons_map(names: &[String]) -> HashMap<String, String> {
     let mut result = HashMap::with_capacity(names.len());
     for name in names {

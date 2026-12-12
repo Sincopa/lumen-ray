@@ -17,9 +17,6 @@ pub(super) fn keys(value: &Value, allowed: &[&str]) -> Result<()> {
     }
     Ok(())
 }
-/// Reads an Xray outbound. A server is skipped only when the core cannot run
-/// it on its own or when it asks to turn certificate checks off. Settings Lumen
-/// does not model keep the provider's outbound as is (see `VpnNode::outbound`).
 pub fn parse(v: &Value, subscription: &str) -> Result<VpnNode> {
     if [Some("hysteria"), Some("wireguard")].contains(&v["protocol"].as_str()) {
         return super::advanced::parse(v, subscription);
@@ -43,7 +40,6 @@ pub fn parse(v: &Value, subscription: &str) -> Result<VpnNode> {
     } else {
         &settings["servers"]
     };
-    // Xray also takes the server inline: `settings: {address, port, id, ...}`.
     let endpoint = match list.as_array() {
         Some(list) => list.first().ok_or_else(BackendError::unsupported)?,
         None if settings.get("address").is_some() => settings,
@@ -75,7 +71,6 @@ pub fn parse(v: &Value, subscription: &str) -> Result<VpnNode> {
     } else {
         &stream["tlsSettings"]
     };
-    // Legacy VMess (alterId) is gone from Xray; an insecure server stays out.
     if sec["allowInsecure"] == true || user["alterId"].as_u64().is_some_and(|n| n != 0) {
         return Err(BackendError::unsupported());
     }
@@ -177,14 +172,10 @@ pub fn parse(v: &Value, subscription: &str) -> Result<VpnNode> {
     Ok(node)
 }
 
-/// An outbound that dials through another outbound by tag. Alone, without
-/// that outbound, the core would not start.
 pub(super) fn chained(v: &Value) -> bool {
     v.get("proxySettings").is_some() || !v["streamSettings"]["sockopt"]["dialerProxy"].is_null()
 }
 
-/// The provider's outbound as the core runs it. Lumen names outbounds itself,
-/// and a local source address belongs to the provider's machine, not this one.
 pub(super) fn provider_outbound(v: &Value) -> Value {
     let mut outbound = v.clone();
     if let Some(object) = outbound.as_object_mut() {
@@ -195,8 +186,6 @@ pub(super) fn provider_outbound(v: &Value) -> Value {
     outbound
 }
 
-/// Keeps the outbound built from the node's fields, plus what `patch` adds
-/// that the fields do not model, as the node's provider outbound.
 pub(super) fn extend(node: &mut VpnNode, patch: impl FnOnce(&mut Value)) -> Result<()> {
     let mut outbound = crate::xray::config::outbound(node, "")?;
     patch(&mut outbound);
@@ -204,10 +193,6 @@ pub(super) fn extend(node: &mut VpnNode, patch: impl FnOnce(&mut Value)) -> Resu
     Ok(())
 }
 
-/// Whether Lumen's fields describe the outbound completely, so the outbound
-/// built from them is the same server. Everything the parser accepted before
-/// it kept provider outbounds still counts as modeled: those servers keep
-/// their ids. (A refresh also keeps an id by address, port and name.)
 fn modeled(v: &Value, protocol: Protocol) -> bool {
     let only = |value: &Value, allowed: &[&str]| keys(value, allowed).is_ok();
     let vnext = matches!(protocol, Protocol::Vless | Protocol::Vmess);

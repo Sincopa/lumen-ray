@@ -34,8 +34,6 @@ function flattenDictionary(
 	return result;
 }
 
-// Strings that name Windows have macOS and Android wording under "macos" and
-// "android" with the same keys.
 function platformDictionary({ macos, android, ...dictionary }: typeof ru) {
 	const result = flattenDictionary(dictionary);
 	if (isMac) return flattenDictionary(macos, '', result);
@@ -43,7 +41,6 @@ function platformDictionary({ macos, android, ...dictionary }: typeof ru) {
 	return result;
 }
 
-// Locale files are static; resolve dotted keys once instead of on every render.
 const translations = {
 	ru: platformDictionary(dictionaries.ru),
 	en: platformDictionary(dictionaries.en),
@@ -57,7 +54,7 @@ function getInitialLanguage(): SupportedLanguage {
 				localStorage.getItem('lumen_language') ??
 				localStorage.getItem('misc_language');
 		} catch {
-			/* Defaults remain available. */
+			// Fall back to the system locale.
 		}
 		if (saved && (saved === 'ru' || saved === 'en')) {
 			return saved;
@@ -83,7 +80,7 @@ class I18nManager {
 			try {
 				localStorage.setItem('lumen_language', lang);
 			} catch {
-				/* Language remains usable for this session. */
+				// Keep the current language in memory.
 			}
 			document.documentElement.lang = lang;
 		}

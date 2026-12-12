@@ -1,8 +1,3 @@
-//! The local SOCKS inbound (`probe`) that Lumen's own checks use: health,
-//! latency, public IP, Discord voice and subscription downloads through the VPN.
-//! On Android every app can reach 127.0.0.1, and apps scan it for proxy ports
-//! to detect VPN clients, so there the inbound requires credentials generated
-//! for this run. Desktop keeps the unauthenticated loopback inbound.
 use serde_json::{json, Value};
 
 #[cfg(target_os = "android")]
@@ -21,7 +16,6 @@ fn credentials() -> Option<&'static (String, String)> {
     None
 }
 
-/// Settings of the `probe` inbound.
 pub fn inbound_settings() -> Value {
     match credentials() {
         Some((user, pass)) => {
@@ -31,7 +25,6 @@ pub fn inbound_settings() -> Value {
     }
 }
 
-/// A reqwest proxy for the probe inbound on `port`.
 pub fn proxy(port: u16) -> reqwest::Result<reqwest::Proxy> {
     let proxy = reqwest::Proxy::all(format!("socks5h://127.0.0.1:{port}"))?;
     Ok(match credentials() {
@@ -40,7 +33,6 @@ pub fn proxy(port: u16) -> reqwest::Result<reqwest::Proxy> {
     })
 }
 
-/// SOCKS5 method negotiation on a raw connection to the probe inbound.
 pub async fn handshake(stream: &mut tokio::net::TcpStream) -> Option<()> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let Some((user, pass)) = credentials() else {
@@ -55,7 +47,6 @@ pub async fn handshake(stream: &mut tokio::net::TcpStream) -> Option<()> {
     if greeting != [5, 2] {
         return None;
     }
-    // RFC 1929 username/password sub-negotiation.
     let mut request = vec![1, u8::try_from(user.len()).ok()?];
     request.extend_from_slice(user.as_bytes());
     request.push(u8::try_from(pass.len()).ok()?);

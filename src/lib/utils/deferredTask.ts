@@ -1,4 +1,3 @@
-/** One pending callback per interaction; a newer request replaces the old one. */
 export function createDeferredTask() {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 

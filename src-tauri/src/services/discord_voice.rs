@@ -1,16 +1,3 @@
-//! Connect-time check that the selected exit reaches Discord's voice servers.
-//!
-//! Some servers carry TCP and ordinary UDP but drop Discord voice, and a call
-//! then stays on "No Route" while the rest of Discord works. Discord publishes
-//! its current voice addresses for its own latency test, and each of them
-//! answers an IP discovery packet without a session. The check sends those
-//! packets through a local SOCKS inbound, so it measures the VPN exit even
-//! after Discord media was moved elsewhere. No addresses are logged.
-//!
-//! When the selected server drops Discord media, voice first leaves directly,
-//! which connects within seconds. Then another server of the same subscription
-//! that answers takes Discord media: a screen share on the direct path is cut
-//! by Russian ISPs within about a minute, while low-rate voice survives there.
 use crate::app::state::AppState;
 use std::{
     net::{Ipv4Addr, SocketAddr},
@@ -25,7 +12,6 @@ use tokio::{
 const ENDPOINTS: &str = "https://latency.discord.media/rtc";
 const MAX_ENDPOINTS: usize = 6;
 const MAX_BODY: usize = 16 * 1024;
-/// Voice servers answer discovery on every port of their current range.
 const VOICE_PORT_FIRST: u16 = 19294;
 const VOICE_PORT_COUNT: u16 = 50;
 const ATTEMPTS: usize = 3;
@@ -37,11 +23,8 @@ struct Region {
     ips: Vec<String>,
 }
 
-/// After a verified TUN connection, find the route Discord media should take
-/// while `server_id` is the exit, and update the running routing when it changed.
 pub fn schedule(state: Arc<AppState>, server_id: String, proxy_port: u16, generation: u64) {
     tauri::async_runtime::spawn(async move {
-        // A newer connection may have switched the exit behind this port mid-check.
         let current = || state.connection_generation.load(Ordering::Acquire) == generation;
         let Some(endpoints) = endpoints(proxy_port).await else {
             log::info!("Discord voice check skipped: voice servers were not listed");
@@ -102,7 +85,6 @@ pub fn schedule(state: Arc<AppState>, server_id: String, proxy_port: u16, genera
     });
 }
 
-/// Save the route and apply it to the running core without reconnecting.
 async fn update(state: &Arc<AppState>, server_id: &str, route: Option<String>, generation: u64) {
     let _transaction = state.updates.lock().await;
     if state.connection_generation.load(Ordering::Acquire) != generation {
@@ -134,9 +116,6 @@ async fn update(state: &Arc<AppState>, server_id: &str, route: Option<String>, g
     let _ = (before, after);
 }
 
-/// The first server of the subscription that answers Discord's voice servers,
-/// checked one at a time in a short-lived core. The previous choice goes first,
-/// then the order used for automatic server selection.
 #[cfg(any(windows, target_os = "macos"))]
 async fn fallback(
     state: &AppState,
@@ -191,9 +170,6 @@ async fn fallback(
     None
 }
 
-/// `Some(true)`: a voice server answered through the proxy. `Some(false)`: the
-/// proxy accepted the requests and no voice server answered. `None`: the local
-/// proxy did not accept a UDP association, so nothing was measured.
 async fn check(proxy_port: u16, endpoints: &[Ipv4Addr]) -> Option<bool> {
     let mut probes = tokio::task::JoinSet::new();
     for &ip in endpoints {
@@ -216,8 +192,6 @@ async fn check(proxy_port: u16, endpoints: &[Ipv4Addr]) -> Option<bool> {
     measured.then_some(false)
 }
 
-/// Up to `MAX_ENDPOINTS` IPv4 voice servers, one region at a time, fetched
-/// through the VPN: Discord's own hosts are blocked on many direct paths.
 async fn endpoints(proxy_port: u16) -> Option<Vec<Ipv4Addr>> {
     let client = super::health::client(Some(proxy_port)).ok()?;
     let mut response = client.get(ENDPOINTS).send().await.ok()?;
@@ -236,8 +210,6 @@ async fn endpoints(proxy_port: u16) -> Option<Vec<Ipv4Addr>> {
     (!endpoints.is_empty()).then_some(endpoints)
 }
 
-/// Spread the checks across regions: the first address of every region, then
-/// the second, and so on. Only public IPv4 addresses are used.
 fn select_endpoints(regions: &[Region]) -> Vec<Ipv4Addr> {
     let lists: Vec<Vec<Ipv4Addr>> = regions
         .iter()
@@ -278,7 +250,6 @@ fn select_endpoints(regions: &[Region]) -> Vec<Ipv4Addr> {
     selected
 }
 
-/// Discord IP discovery: type 1, length 70, SSRC, then 64 address and 2 port bytes.
 fn discovery_packet(ssrc: u32) -> [u8; 74] {
     let mut packet = [0u8; 74];
     packet[..2].copy_from_slice(&1u16.to_be_bytes());
@@ -287,14 +258,10 @@ fn discovery_packet(ssrc: u32) -> [u8; 74] {
     packet
 }
 
-/// The answer is type 2, length 70, carrying the address the server saw.
 fn is_discovery_reply(payload: &[u8]) -> bool {
     payload.len() >= 74 && payload[..2] == [0, 2] && payload[2..4] == [0, 70]
 }
 
-/// One SOCKS5 UDP association per server: a single association pins its later
-/// packets to the first destination. `Some(false)` means the proxy accepted
-/// the packets and the server stayed silent.
 async fn discover(proxy_port: u16, ip: Ipv4Addr) -> Option<bool> {
     let mut control = TcpStream::connect((Ipv4Addr::LOCALHOST, proxy_port))
         .await
@@ -340,7 +307,6 @@ async fn discover(proxy_port: u16, ip: Ipv4Addr) -> Option<bool> {
         while let Ok(Ok((length, _))) =
             tokio::time::timeout_at(deadline, socket.recv_from(&mut buffer)).await
         {
-            // SOCKS5 UDP header for an IPv4 source: 10 bytes.
             if length > 10 && buffer[3] == 1 && is_discovery_reply(&buffer[10..length]) {
                 return Some(true);
             }

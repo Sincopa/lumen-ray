@@ -31,7 +31,6 @@
 />
 
 <style>
-	/* Only the card being refreshed spins; the others stay available. */
 	:global(.card-refresh.refreshing .btn-icon) {
 		animation: card-refresh-spin 900ms linear infinite;
 	}

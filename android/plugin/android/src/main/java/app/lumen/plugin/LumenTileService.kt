@@ -10,10 +10,8 @@ import android.os.Looper
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 
-/** Quick Settings toggle. It reuses the last plan, so it works without opening Lumen. */
 class LumenTileService : TileService() {
     private val main = Handler(Looper.getMainLooper())
-    // The service reports from its worker thread; the tile updates on the main one.
     private val listener: (VpnState.Snapshot) -> Unit = { state -> main.post { render(state) } }
 
     override fun onStartListening() {
@@ -39,7 +37,6 @@ class LumenTileService : TileService() {
             VpnState.request(state.serverName)
             LumenVpnService.start(this)
         } catch (_: Exception) {
-            // Android may refuse a foreground start from the tile; Lumen can start it.
             VpnState.idle()
             openApp()
         }

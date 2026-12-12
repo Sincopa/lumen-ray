@@ -29,7 +29,6 @@
 		routes: PresetRoute[];
 	}
 
-	// Rule tags for each preset live in catalog.mergePreset; these are the summaries.
 	const PRESETS: PresetDef[] = [
 		{
 			id: 'bypass-blocking',
@@ -64,7 +63,6 @@
 		},
 	];
 
-	// Presets are a single choice: the radio starts on the one already applied.
 	const initialId =
 		PRESETS.find((preset) => appliedPresetIds.has(preset.id))?.id ?? null;
 	let selectedId = $state<string | null>(initialId);
@@ -107,7 +105,6 @@
 	}}
 />
 
-<!-- Figma "прессеты": a card per preset with its routes always in view. -->
 <section class="presets-view" aria-label={t('rules.presets')}>
 	<div class="preset-list">
 		<h2 class="screen-title">
@@ -180,7 +177,6 @@
 </section>
 
 <style>
-	/* Preset radio list with a back and continue bar. */
 	.presets-view {
 		position: relative;
 		display: flex;
@@ -205,7 +201,6 @@
 		flex-direction: column;
 		gap: 12px;
 	}
-	/* 24px padding and corners; the chosen one 5% with a hairline and glow. */
 	.preset-card {
 		display: flex;
 		flex-direction: column;
@@ -287,7 +282,6 @@
 		background: #fff;
 		box-shadow: 0 2px 7.7px #00000040;
 	}
-	/* Under a hairline: what goes where, the target in its color. */
 	.preset-routes {
 		display: flex;
 		flex-direction: column;
@@ -350,7 +344,6 @@
 		color: #ffffff4d;
 		opacity: 1;
 	}
-	/* The chevron asset is dark; on the disabled pill it matches the dim label. */
 	.continue-btn:disabled img {
 		filter: brightness(0) invert(1);
 		opacity: 0.3;

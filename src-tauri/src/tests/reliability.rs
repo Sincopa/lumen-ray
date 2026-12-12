@@ -55,7 +55,6 @@ async fn native_local_proxy_smoke() {
         .get(format!("http://{address}/native-proof"))
         .send()
         .await;
-    // Cleanup is unconditional even if the network assertion fails.
     let body = match result {
         Ok(response) => response.text().await,
         Err(error) => Err(error),

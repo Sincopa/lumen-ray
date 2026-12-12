@@ -1,12 +1,8 @@
 #!/usr/bin/env bash
-# Builds Lumen APKs into release/android.
-#   android/scripts/build-apk.sh            release, one APK per ABI + universal
-#   android/scripts/build-apk.sh debug      debug, arm64 only (fast, for a phone)
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$root/android/scripts/env.sh"
 mode="${1:-release}"
-# Size matters for a downloaded APK; the desktop release profile stays as it is.
 export CARGO_PROFILE_RELEASE_LTO=true
 export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
 export CARGO_PROFILE_RELEASE_STRIP=true
@@ -24,9 +20,6 @@ else
 	rm -f "$out"/Lumen-*.apk
 	find src-tauri/gen/android/app/build/outputs/apk -name '*-release*.apk' | while read -r apk; do
 		flavor="$(basename "$(dirname "$(dirname "$apk")")")"
-		# No version in the name, so releases/latest/download/Lumen-arm64.apk
-		# always serves the newest build. Android refuses unsigned APKs ("App
-		# not installed"); never ship one by mistake.
 		case "$apk" in
 		*-unsigned.apk) name="Lumen-$flavor-unsigned.apk" ;;
 		*) name="Lumen-$flavor.apk" ;;

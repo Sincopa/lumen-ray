@@ -17,7 +17,6 @@ pub struct ParsedSubscription {
     pub nodes: Vec<VpnNode>,
     pub diagnostics: Vec<ImportDiagnostic>,
     pub rules: Vec<crate::storage::repository::Rule>,
-    /// The provider explicitly turned routing profiles off.
     pub routing_off: bool,
 }
 
@@ -60,8 +59,6 @@ pub fn parse(input: &str, subscription: &str) -> Result<ParsedSubscription> {
                             .contains(&o["protocol"].as_str())
                     })
                     .collect();
-                // Panels put a dummy loopback outbound next to real servers. A balancer
-                // selector also matches it by prefix and sends traffic nowhere.
                 if proxy_outbounds.iter().any(|o| !is_placeholder(o)) {
                     proxy_outbounds.retain(|o| !is_placeholder(o));
                 }
@@ -77,7 +74,6 @@ pub fn parse(input: &str, subscription: &str) -> Result<ParsedSubscription> {
                     .is_some_and(|b| !b.is_empty());
 
                 if has_balancers || proxy_outbounds.len() > 1 {
-                    // Auto / Balanced node representing a cluster of servers
                     let (b_tag, selector, strategy) = if let Some(b) = root
                         .get("routing")
                         .and_then(|r| r.get("balancers"))
@@ -105,10 +101,6 @@ pub fn parse(input: &str, subscription: &str) -> Result<ParsedSubscription> {
                             serde_json::json!({"type": "leastPing"}),
                         )
                     };
-                    // The core runs the raw outbounds; the node only needs one member
-                    // Lumen can read for its address and protocol. The first outbound
-                    // alone used to decide, and one with settings Lumen does not model
-                    // (sockopt, mux) dropped the whole auto server from the list.
                     let parsed = representative(&proxy_outbounds, remarks, subscription);
                     match parsed {
                         Ok(mut node) => {
@@ -117,8 +109,6 @@ pub fn parse(input: &str, subscription: &str) -> Result<ParsedSubscription> {
                             }
                             let observatory = root.get("observatory").cloned();
                             let mut burst_observatory = root.get("burstObservatory").cloned();
-                            // Without health checks Xray keeps balancing onto dead servers,
-                            // and leastPing/leastLoad have no data at all.
                             if observatory.is_none() && burst_observatory.is_none() {
                                 burst_observatory = Some(serde_json::json!({
                                     "subjectSelector": selector,
@@ -144,20 +134,16 @@ pub fn parse(input: &str, subscription: &str) -> Result<ParsedSubscription> {
                         Err(e) => parsed_entries.push(Err(e)),
                     }
                 } else {
-                    // Single server config
                     let mut entry = (*proxy_outbounds[0]).clone();
                     if let (Some(rem), Some(obj)) = (remarks, entry.as_object_mut()) {
                         obj.insert("remarks".to_string(), serde_json::json!(rem));
                     }
                     parsed_entries.push(super::xray_json::parse(&entry, subscription));
                 }
-            } else {
-                // Root is itself a single outbound
-                if ![Some("freedom"), Some("blackhole"), Some("dns")]
-                    .contains(&root["protocol"].as_str())
-                {
-                    parsed_entries.push(super::xray_json::parse(&root, subscription));
-                }
+            } else if ![Some("freedom"), Some("blackhole"), Some("dns")]
+                .contains(&root["protocol"].as_str())
+            {
+                parsed_entries.push(super::xray_json::parse(&root, subscription));
             }
         }
         parsed_entries
@@ -204,10 +190,6 @@ pub fn parse(input: &str, subscription: &str) -> Result<ParsedSubscription> {
         rules: vec![],
         routing_off,
     };
-    // An id is the node's configuration without its name. Two entries that differ
-    // only in their name (an auto server for every region over the same members,
-    // say) are both listed: the later one gets an id derived from its name. Only
-    // an exact repeat is dropped.
     let mut seen: HashMap<String, HashSet<String>> = HashMap::new();
     for (index, entry) in entries.into_iter().enumerate() {
         match entry {
@@ -249,10 +231,6 @@ pub fn parse(input: &str, subscription: &str) -> Result<ParsedSubscription> {
     Ok(result)
 }
 
-/// The member an auto server is shown as: the first outbound Lumen models
-/// fully, in the subscription's order, so an auto server that parsed before
-/// keeps its id. Without one, the first member kept as the provider wrote it.
-/// Fails with the first error only when no member is readable.
 fn representative(
     outbounds: &[&serde_json::Value],
     remarks: Option<&str>,
@@ -278,8 +256,6 @@ fn representative(
     first_provider.ok_or_else(|| first_error.unwrap_or_else(BackendError::invalid))
 }
 
-/// A stable id for an entry whose configuration repeats an earlier one under
-/// another name.
 fn named_id(id: &str, name: &str) -> String {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
@@ -289,7 +265,6 @@ fn named_id(id: &str, name: &str) -> String {
     format!("{:x}", hasher.finalize())
 }
 
-/// An outbound whose only server is loopback or unspecified cannot carry traffic.
 fn is_placeholder(outbound: &serde_json::Value) -> bool {
     let settings = &outbound["settings"];
     let address = settings["vnext"][0]["address"]

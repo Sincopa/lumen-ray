@@ -127,9 +127,6 @@ fn autostart_command() -> Result<String> {
     Ok(format!("\"{}\" --minimized", exe.to_string_lossy()))
 }
 
-/// Points an existing Run entry at the running executable. An entry left by an
-/// older install in another folder would otherwise keep launching that old build
-/// at login, which cannot read data written by newer versions.
 #[cfg(not(debug_assertions))]
 pub fn repair_autostart() {
     use winreg::enums::*;

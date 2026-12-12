@@ -1,5 +1,3 @@
-//! Xray on darwin matches the file name, the full path or a `/`-terminated folder.
-//! Apps are listed as their bundle folder so helper processes match; Safari never does.
 use crate::domain::errors::{BackendError, Result};
 
 #[derive(serde::Serialize)]
@@ -14,7 +12,6 @@ pub struct ProcessItem {
 }
 pub fn processes() -> Result<Vec<ProcessItem>> {
     let error = || BackendError::new("CORE_START_FAILED", "Could not list running processes");
-    // The count races with process creation; leave headroom and retry once.
     let mut pids = Vec::new();
     for _ in 0..2 {
         let count = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
@@ -39,7 +36,6 @@ pub fn processes() -> Result<Vec<ProcessItem>> {
         .filter_map(|pid| {
             let path = super::process::executable(pid)?;
             let path = path.to_str()?;
-            // Xray compares paths case-sensitively: keep the kernel's spelling.
             let (id, name) = match bundle(path) {
                 Some(bundle) => (
                     format!("{bundle}/"),
@@ -61,7 +57,6 @@ pub fn processes() -> Result<Vec<ProcessItem>> {
     Ok(result)
 }
 
-/// `/Applications/Discord.app` for any executable inside it, helpers included.
 fn bundle(path: &str) -> Option<&str> {
     let end = path.find(".app/")? + ".app".len();
     let bundle = &path[..end];

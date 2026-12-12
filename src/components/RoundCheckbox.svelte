@@ -38,7 +38,6 @@
 {/if}
 
 <style>
-	/* Glass well with a white knob when checked. */
 	.select-checkbox {
 		display: inline-grid;
 		place-items: center;
@@ -63,7 +62,6 @@
 		border-radius: 50%;
 		background: #fff;
 		box-shadow: 0 2px 7.7px #00000040;
-		/* Grows out of the well rather than out of nothing. */
 		opacity: 0;
 		transform: scale(0.4);
 		transition:

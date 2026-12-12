@@ -1,5 +1,3 @@
-//! Loopback-only startup checks. These never enable a system proxy or TUN,
-//! contact a subscription provider, or use the user's saved repository.
 #[cfg(any(windows, target_os = "macos"))]
 #[tokio::test]
 async fn foreground_and_probe_startups_share_ports_safely() {

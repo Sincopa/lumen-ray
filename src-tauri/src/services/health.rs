@@ -1,9 +1,6 @@
-//! Independent proxy and operating-system path checks. No credentials or destinations are logged.
 use crate::domain::errors::{BackendError, Result};
 use std::time::Duration;
 
-/// (endpoint, answers with an empty 204). The plain-HTTP probe skips a TLS
-/// handshake through the tunnel; captive portals cannot fake an empty 204.
 const ENDPOINTS: [(&str, bool); 4] = [
     ("https://api.ipify.org", false),
     ("https://icanhazip.com", false),
@@ -93,8 +90,6 @@ pub async fn verify(proxy_port: u16, tun: bool) -> Result<Option<String>> {
     #[cfg(windows)]
     crate::platform::network::verify_tunnel_routes()?;
     let system = client(None)?;
-    // Stop immediately when either required path is known to have failed;
-    // waiting for an unrelated slow probe only delayed retry/rollback.
     let system_check = async {
         match check_client(&system).await {
             Ok(ip) => Ok(ip),
@@ -115,12 +110,7 @@ async fn required_paths(
     Ok(ip)
 }
 
-/// Names the stage at which the system path through LumenTun fails, so the user
-/// sees more than "the network is unreachable". Xray logs dial failures below
-/// its warning level, so its own output cannot tell these apart.
 async fn system_path_error(system: &reqwest::Client) -> BackendError {
-    // Any HTTP answer from an address proves that packets leave through the tunnel;
-    // the lookup separately checks Windows name resolution through it.
     let by_address = system.get("http://1.1.1.1/cdn-cgi/trace").send();
     let lookup = tokio::time::timeout(
         Duration::from_secs(3),
@@ -151,8 +141,6 @@ fn system_path_failure(traffic_ok: bool, dns_ok: bool) -> BackendError {
     }
 }
 
-/// Each path of a running session, checked separately so the monitor can tell
-/// a slow VPN server from a broken tunnel.
 pub struct PathProbe {
     pub routes: Result<()>,
     pub proxy: Result<Option<String>>,
@@ -174,7 +162,6 @@ pub async fn probe(proxy_port: u16, tun: bool) -> PathProbe {
             Err(error) => Err(error),
         }
     };
-    // Without TUN only the local proxy carries traffic; there is no separate system path.
     let system = async {
         if !tun {
             return Ok(None);
@@ -205,12 +192,8 @@ pub async fn probe(proxy_port: u16, tun: bool) -> PathProbe {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verdict {
     Healthy,
-    /// Windows no longer sends traffic to LumenTun.
     Routes,
-    /// Only the VPN server fails. In Rules mode everything else still works
-    /// through the tunnel, so tearing it down would only lose the session.
     Upstream,
-    /// Traffic that should work does not.
     Broken,
 }
 
@@ -327,9 +310,7 @@ mod tests {
     fn only_a_broken_path_counts_toward_releasing_the_tunnel() {
         assert_eq!(classify(true, true, true, true), Verdict::Healthy);
         assert_eq!(classify(true, true, true, false), Verdict::Healthy);
-        // A stalled VPN server in Rules mode leaves direct traffic working.
         assert_eq!(classify(true, false, true, true), Verdict::Upstream);
-        // In global mode the same failure means no traffic works at all.
         assert_eq!(classify(true, false, true, false), Verdict::Broken);
         assert_eq!(classify(true, true, false, true), Verdict::Broken);
         assert_eq!(classify(true, false, false, true), Verdict::Broken);

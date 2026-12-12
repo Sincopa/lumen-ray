@@ -1,24 +1,3 @@
-//! Lumen Tunnel service.
-//!
-//! The TUN adapter and routes need administrator rights. Lumen used to start an
-//! elevated `--lumen-tunnel` helper through UAC for every app session, so each
-//! launch asked for permission. This service runs the same helper session as
-//! LocalSystem; the user approves it once, when Lumen installs it or after an
-//! update replaces Lumen.exe.
-//!
-//! Trust:
-//! - The service runs its own copy of Lumen.exe from Program Files, which a
-//!   standard user cannot change, never the per-user installation.
-//! - It serves a client whose executable is byte-identical to that copy: the
-//!   same build, the same compiled-in Xray hashes and config builder. Any other
-//!   build is told to reinstall the service.
-//! - The session protocol is the helper's: structured settings and a verified
-//!   geo snapshot. Executables taken from the client's runtime folder must match
-//!   the compiled-in hashes and run from a folder only SYSTEM and administrators
-//!   can write.
-//! - Lumen sends its settings only to a pipe server in session 0, where only
-//!   services run.
-//! - Demand start; the service stops itself after a few idle minutes.
 use crate::domain::errors::{BackendError, Result};
 use sha2::{Digest, Sha256};
 use std::{
@@ -87,36 +66,23 @@ pub const NAME: &str = "LumenTunnel";
 const DISPLAY_NAME: &str = "Lumen Tunnel";
 const DESCRIPTION: &str =
     "Creates the Lumen VPN tunnel adapter and routes, so Lumen does not ask for administrator permission on every launch.";
-/// Folder under Program Files and the service binary inside it.
 const DIRECTORY: &str = "Lumen Tunnel";
 const BINARY: &str = "lumen-tunnel-service.exe";
 const PIPE: &str = r"\\.\pipe\lumen-tunnel-service";
-/// "LUMN" and the hello layout; a client with another layout is another build.
 const MAGIC: u32 = 0x4C55_4D4E;
-/// 3: kill switch IPC includes guard options, live status, and emergency unlock.
 const PROTOCOL: u32 = 3;
-/// A tunnel session (`helper::serve_session`).
 pub const KIND_TUNNEL: u8 = 0;
-/// A kill switch change (`kill_switch::serve`). It does not wait for the
-/// tunnel session, which holds its turn for as long as Lumen is connected.
 pub const KIND_KILL_SWITCH: u8 = 1;
-/// The service exits this long after its last session ended.
 const IDLE_EXIT: Duration = Duration::from_secs(5 * 60);
 
 const READY: u8 = 1;
 const REINSTALL: u8 = 2;
 const BUSY: u8 = 3;
 
-/// SYSTEM and administrators own the pipe. Interactive users may read, write
-/// and set the pipe mode, but not create instances of it.
 const PIPE_SDDL: &str = "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x12018b;;;IU)";
-/// The access a client asks for: exactly what PIPE_SDDL grants.
 const CLIENT_ACCESS: u32 = 0x0012_018B;
-/// Interactive users may query and start the service; only administrators
-/// change, stop or delete it.
 const SERVICE_SDDL: &str =
     "D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWRPLOCRRC;;;IU)";
-/// The service folder: administrators and SYSTEM write, users read and execute.
 const DIRECTORY_SDDL: &str = "O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)";
 
 fn wide(value: impl AsRef<std::ffi::OsStr>) -> Vec<u16> {
@@ -127,7 +93,6 @@ fn failure(message: &'static str) -> BackendError {
     BackendError::new("TUN_FAILED", message)
 }
 
-/// The service copy never opens the Lumen window: it is not a Lumen install.
 pub fn is_service_binary() -> bool {
     std::env::current_exe()
         .ok()
@@ -139,8 +104,6 @@ pub fn is_service_binary() -> bool {
 }
 
 fn program_files() -> Option<PathBuf> {
-    // The known folder comes from the machine registry. %ProgramFiles% would
-    // let a user variable move the service binary somewhere the user can write.
     unsafe {
         let mut path = std::ptr::null_mut();
         if SHGetKnownFolderPath(&FOLDERID_ProgramFiles, 0, std::ptr::null_mut(), &mut path) != 0 {
@@ -161,7 +124,6 @@ fn service_binary() -> Option<PathBuf> {
     Some(program_files()?.join(DIRECTORY).join(BINARY))
 }
 
-/// Windows paths compare without case; `\\?\` prefixes and 8.3 names differ only in form.
 fn same_path(left: &Path, right: &Path) -> bool {
     let normal = |path: &Path| {
         path.canonicalize()
@@ -173,7 +135,6 @@ fn same_path(left: &Path, right: &Path) -> bool {
     normal(left) == normal(right)
 }
 
-/// The executable a `binPath` names: quoted, or up to the first space.
 fn command_binary(command: &str) -> PathBuf {
     let command = command.trim();
     match command.strip_prefix('"') {
@@ -237,8 +198,6 @@ fn with_descriptor<T>(sddl: &str, apply: impl FnOnce(*mut std::ffi::c_void) -> T
         Some(result)
     }
 }
-
-// Service side -----------------------------------------------------------------
 
 static STATUS: AtomicUsize = AtomicUsize::new(0);
 static CHECKPOINT: AtomicU32 = AtomicU32::new(0);
@@ -317,8 +276,6 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut windows_sys::core
     report(SERVICE_STOPPED, exit_code, 0);
 }
 
-/// `--lumen-service`: hand the process to the service control manager. Started
-/// any other way, the dispatcher refuses and the process exits.
 pub fn run() {
     let mut name = wide(NAME);
     let table = [
@@ -344,7 +301,6 @@ fn create_pipe(first: bool) -> std::io::Result<NamedPipeServer> {
             bInheritHandle: 0,
         };
         ServerOptions::new()
-            // A pipe someone created before the service is not ours to serve.
             .first_pipe_instance(first)
             .reject_remote_clients(true)
             .create_with_security_attributes_raw(PIPE, &mut attributes as *mut _ as _)
@@ -356,9 +312,7 @@ struct Shared {
     own: [u8; 32],
     active: AtomicUsize,
     last: std::sync::Mutex<Instant>,
-    /// One tunnel session at a time: there is one LumenTun adapter.
     turn: tokio::sync::Mutex<Option<super::helper::SessionAssets>>,
-    /// One kill switch change at a time.
     filters: tokio::sync::Mutex<()>,
 }
 
@@ -418,15 +372,12 @@ async fn serve(mut stop: watch::Receiver<bool>) {
     }
     drop(server);
     let _ = tokio::time::timeout(Duration::from_secs(5), watchdog).await;
-    // Sessions see the same stop signal and take their routes down first.
     let deadline = Instant::now() + Duration::from_secs(12);
     while shared.active.load(Ordering::SeqCst) > 0 && Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 }
 
-/// Switch LumenTunnel between automatic start (when the kill switch guard needs
-/// to monitor processes after boot) and demand start.
 pub(super) fn set_auto_start(auto: bool) {
     let start_type = if auto {
         SERVICE_AUTO_START
@@ -472,7 +423,6 @@ async fn accept(mut pipe: NamedPipeServer, shared: &Shared) {
         let protocol = pipe.read_u32().await?;
         let mut id = [0u8; 36];
         pipe.read_exact(&mut id).await?;
-        // An older client ends its hello here; it is told to reinstall below.
         let kind = if protocol == PROTOCOL {
             pipe.read_u8().await?
         } else {
@@ -501,7 +451,6 @@ async fn accept(mut pipe: NamedPipeServer, shared: &Shared) {
     let Some(image) = process_image(client) else {
         return;
     };
-    // Another build would bring other hashes and another config builder.
     if protocol != PROTOCOL || digest(&image) != Some(shared.own) {
         let _ = pipe.write_u8(REINSTALL).await;
         return;
@@ -551,18 +500,12 @@ async fn accept(mut pipe: NamedPipeServer, shared: &Shared) {
     super::helper_log::finish();
 }
 
-// Lumen side -------------------------------------------------------------------
-
 pub enum Opened {
-    /// Connected to a service built from this binary; the session can start.
     Ready(NamedPipeClient),
-    /// Missing, or another build: install or update it (one UAC prompt).
     Install,
-    /// Disabled, busy or failing: use a helper for this session.
     Unavailable,
 }
 
-/// Set when installing failed in this run, so later connections do not ask again.
 static INSTALL_FAILED: AtomicBool = AtomicBool::new(false);
 
 enum Installed {
@@ -571,7 +514,6 @@ enum Installed {
     Unusable,
 }
 
-/// Check the registration and start a stopped service.
 fn installed() -> Installed {
     let Some(expected) = service_binary() else {
         return Installed::Unusable;
@@ -591,7 +533,6 @@ fn installed() -> Installed {
             SERVICE_QUERY_CONFIG | SERVICE_QUERY_STATUS | SERVICE_START,
         )) {
             Ok(service) => service,
-            // Missing, or a registration without user start rights: (re)installing fixes it.
             Err(_) => return Installed::No,
         };
         let mut needed = 0;
@@ -621,7 +562,6 @@ fn installed() -> Installed {
             && StartServiceW(service.0, 0, std::ptr::null()) == 0
             && GetLastError() != ERROR_SERVICE_ALREADY_RUNNING
         {
-            // Disabled by the user or a policy: respect that, do not reinstall.
             return Installed::Unusable;
         }
         Installed::Yes
@@ -632,7 +572,6 @@ fn open_pipe() -> std::io::Result<NamedPipeClient> {
     let file = std::fs::OpenOptions::new()
         .access_mode(CLIENT_ACCESS)
         .custom_flags(FILE_FLAG_OVERLAPPED)
-        // The service must not act with Lumen's identity.
         .security_qos_flags(SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION)
         .open(PIPE)?;
     unsafe { NamedPipeClient::from_raw_handle(file.into_raw_handle()) }
@@ -643,7 +582,6 @@ async fn connect_pipe(wait: Duration) -> Option<NamedPipeClient> {
     loop {
         match open_pipe() {
             Ok(pipe) => return Some(pipe),
-            // Starting, or between two instances.
             Err(error)
                 if matches!(
                     error.raw_os_error().map(|code| code as u32),
@@ -657,13 +595,11 @@ async fn connect_pipe(wait: Duration) -> Option<NamedPipeClient> {
     }
 }
 
-/// Connect to the service and introduce this build and the kind of request.
 pub async fn open(kind: u8) -> Opened {
     if INSTALL_FAILED.load(Ordering::SeqCst) {
         return Opened::Unavailable;
     }
     let mut connected = None;
-    // A service that is just stopping after its idle timeout is started again.
     for _ in 0..3 {
         match tokio::task::spawn_blocking(installed).await {
             Ok(Installed::Yes) => {}
@@ -691,7 +627,6 @@ pub async fn open(kind: u8) -> Opened {
         return Opened::Unavailable;
     }
     let id = uuid::Uuid::new_v4().to_string();
-    // Only a tunnel session relays the service's log to Lumen.
     let log_pipe = (kind == KIND_TUNNEL)
         .then(|| {
             ServerOptions::new()
@@ -709,7 +644,6 @@ pub async fn open(kind: u8) -> Opened {
         pipe.write_u8(kind).await?;
         pipe.read_u8().await
     };
-    // The service may first finish another session's teardown.
     match tokio::time::timeout(Duration::from_secs(45), hello).await {
         Ok(Ok(READY)) => {
             if let Some(log_pipe) = log_pipe {
@@ -726,7 +660,6 @@ pub async fn open(kind: u8) -> Opened {
     }
 }
 
-/// Install or update the service with one UAC prompt.
 pub async fn install_elevated() -> Result<()> {
     let result = tokio::task::spawn_blocking(|| unsafe {
         let executable =
@@ -774,8 +707,6 @@ pub async fn install_elevated() -> Result<()> {
     result
 }
 
-// Installer (elevated) ---------------------------------------------------------
-
 fn stop_and_wait(service: &ServiceHandle) -> std::result::Result<(), u32> {
     unsafe {
         let mut status: SERVICE_STATUS = std::mem::zeroed();
@@ -801,8 +732,6 @@ fn stop_and_wait(service: &ServiceHandle) -> std::result::Result<(), u32> {
     }
 }
 
-/// A fresh folder with a protected ACL, then the binary. The process of a
-/// stopped service can hold its image for a moment, so removal retries.
 fn replace_binary(source: &Path, directory: &Path) -> std::result::Result<PathBuf, u32> {
     let deadline = Instant::now() + Duration::from_secs(15);
     while directory.exists() {
@@ -938,7 +867,6 @@ fn install_inner() -> std::result::Result<(), u32> {
     }
 }
 
-/// `--lumen-install-service`, run elevated: install or update, then start.
 pub fn install() -> i32 {
     match install_inner() {
         Ok(()) => 0,
@@ -946,8 +874,6 @@ pub fn install() -> i32 {
     }
 }
 
-/// `--lumen-uninstall-service`, run elevated by the uninstaller. It also
-/// removes the kill switch filters, which only the service installs.
 pub fn uninstall() -> i32 {
     let result = (|| unsafe {
         let manager = ServiceHandle::new(OpenSCManagerW(
@@ -965,8 +891,6 @@ pub fn uninstall() -> i32 {
                 Err(ERROR_SERVICE_DOES_NOT_EXIST) => None,
                 Err(error) => return Err(error),
             };
-        // Stop the watchdog before recovering permissions: otherwise it can
-        // lock the files again between emergency unlock and service removal.
         if !super::kill_switch_guard::emergency_unlock() {
             log::warn!("Application guard recovery failed; keeping the service installed");
             return Err(5);
@@ -998,54 +922,4 @@ pub fn uninstall() -> i32 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn service_command_names_the_quoted_binary() {
-        assert_eq!(
-            command_binary(
-                r#""C:\Program Files\Lumen Tunnel\lumen-tunnel-service.exe" --lumen-service"#
-            ),
-            PathBuf::from(r"C:\Program Files\Lumen Tunnel\lumen-tunnel-service.exe")
-        );
-        assert_eq!(
-            command_binary(r"C:\Windows\service.exe --flag"),
-            PathBuf::from(r"C:\Windows\service.exe")
-        );
-    }
-
-    #[test]
-    fn paths_compare_without_case_or_verbatim_prefix() {
-        assert!(same_path(
-            Path::new(r"C:\Program Files\Lumen Tunnel\X.exe"),
-            Path::new(r"\\?\c:\program files\lumen tunnel\x.exe")
-        ));
-        assert!(!same_path(
-            Path::new(r"C:\Program Files\Lumen Tunnel\x.exe"),
-            Path::new(r"C:\Users\x\AppData\Local\Lumen\x.exe")
-        ));
-    }
-
-    #[test]
-    fn service_binary_lives_in_program_files() {
-        let binary = service_binary().unwrap();
-        let program_files = program_files().unwrap();
-        assert!(binary.starts_with(&program_files));
-        assert!(binary.ends_with(Path::new(DIRECTORY).join(BINARY)));
-    }
-
-    #[test]
-    fn descriptors_parse() {
-        for sddl in [PIPE_SDDL, SERVICE_SDDL, DIRECTORY_SDDL] {
-            assert_eq!(with_descriptor(sddl, |_| ()), Some(()), "{sddl}");
-        }
-    }
-
-    #[test]
-    fn client_access_is_what_the_pipe_grants() {
-        assert!(PIPE_SDDL.ends_with(&format!("(A;;{:#x};;;IU)", CLIENT_ACCESS)));
-        // FILE_APPEND_DATA is FILE_CREATE_PIPE_INSTANCE on a pipe: never granted.
-        assert_eq!(CLIENT_ACCESS & 0x4, 0);
-    }
-}
+mod tests;

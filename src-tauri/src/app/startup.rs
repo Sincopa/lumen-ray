@@ -1,12 +1,6 @@
-//! Startup diagnostics must work before Tauri (and therefore WebView2) starts.
-//! Reports contain categories only: never subscriptions or arguments. Panic
-//! messages are included only after `redact_panic_message` strips URLs,
-//! addresses and long tokens.
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// Set once the UI has loaded: later panics are runtime failures, not startup ones.
 static LAUNCHED: AtomicBool = AtomicBool::new(false);
-/// A panicking loop must not stack up dialogs.
 static PANIC_REPORTED: AtomicBool = AtomicBool::new(false);
 use std::{
     io::Write,
@@ -29,7 +23,6 @@ pub fn watch_frontend(app: tauri::AppHandle) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_secs(45)).await;
         if !app.state::<FrontendReadiness>().0.load(Ordering::SeqCst) {
-            // A Windows dialog remains usable if the WebView could not load the UI.
             let _ = tauri::async_runtime::spawn_blocking(|| {
                 report(classify("FRONTEND_LOAD_FAILED"));
             })
@@ -55,7 +48,6 @@ pub struct Failure {
     pub advice: &'static str,
 }
 
-/// Advice that names Windows-only files, folders or UI has a macOS wording.
 fn platform(windows: &'static str, macos: &'static str) -> &'static str {
     if cfg!(target_os = "macos") {
         macos
@@ -162,7 +154,6 @@ fn show_dialog(title: &str, message: &str, download: bool) {
     let wide = |value: &str| value.encode_utf16().chain(Some(0)).collect::<Vec<_>>();
     let body = wide(message);
     let title = wide(title);
-    // A native Windows dialog works even when no WebView2 or Tauri window exists.
     let result = unsafe {
         MessageBoxW(
             std::ptr::null_mut(),
@@ -189,7 +180,6 @@ fn show_dialog(title: &str, message: &str, download: bool) {
 
 #[cfg(target_os = "macos")]
 fn show_dialog(title: &str, message: &str, _download: bool) {
-    // Text reaches AppleScript as argv, never as script source, so nothing needs escaping.
     let shown = std::process::Command::new("/usr/bin/osascript")
         .args([
             "-e",
@@ -218,9 +208,6 @@ fn show_dialog(title: &str, message: &str, _download: bool) {
     eprintln!("{title}\n{message}");
 }
 
-/// Keeps the words of a panic message that cannot carry user data. A panic
-/// payload may embed a subscription URL, server address or key, so URLs,
-/// anything with `@`, and long tokens (UUIDs, keys, base64) are replaced.
 pub fn redact_panic_message(message: &str) -> String {
     let mut text = message
         .split_whitespace()
@@ -294,8 +281,6 @@ pub fn install_panic_handler() {
             )
         };
         if launched {
-            // The panicking thread may be an async worker: a modal dialog on it
-            // would stall unrelated tasks until the user presses OK.
             let _ = std::thread::Builder::new()
                 .name("lumen-panic-dialog".into())
                 .spawn(move || show_dialog(title, &message, false));
@@ -311,7 +296,6 @@ pub fn preflight() -> Result<(), Failure> {
     {
         match tauri::webview_version() {
             Ok(version) if !version.trim().is_empty() => {
-                // Only the numeric version, never loader-provided arbitrary text.
                 let version: String = version
                     .chars()
                     .filter(|c| c.is_ascii_digit() || *c == '.')

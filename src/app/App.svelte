@@ -33,7 +33,6 @@
 	let info = $derived($connectionStore.info);
 	let hasSubscriptions = $derived($catalogStore.subscriptions.length > 0);
 	let routingMode = $derived($catalogStore.routingMode);
-	// A pending connection shows the server it is heading to, not the last one.
 	let shownServerId = $derived(
 		$connectionStore.target ?? info?.serverId ?? $catalogStore.selectedServerId,
 	);
@@ -46,9 +45,6 @@
 			(s) => s.id === selectedServer?.subscriptionId,
 		),
 	);
-	// Servers and rules share one header that stays put between them. It
-	// follows the tab on screen: a leaving view still holds the header until it
-	// is destroyed, and the header must not linger over the next tab.
 	let showTabHeader = $derived(
 		!shell.importing &&
 			(shell.currentTab === 'servers' ||
@@ -57,10 +53,7 @@
 			!tabHeader.slots.hidden,
 	);
 	let tabHeaderHeight = $state(60);
-	// Screens slide toward where the new tab sits in the bar.
 	let tabDir = $derived(shell.direction(shell.currentTab, shell.prevTab));
-	// The header slides in with a tab that brings it, and only fades back on
-	// the tab that hid it (rules selection, a rule sub-screen).
 	const header = { slide: 20, hiddenOn: '', shown: false };
 	$effect.pre(() => {
 		const shown = showTabHeader;
@@ -110,7 +103,6 @@
 </script>
 
 <main class="app-viewport">
-	<!-- Native WebGL2 Background Fluid Light Shader -->
 	<BackgroundShader
 		active={connectionState === 'connected'}
 		suspended={!shell.brightnessOpen &&
@@ -122,7 +114,6 @@
 		<BrightnessView
 			lightBackdrop={backdropTone === 'light'}
 			onClose={() => {
-				// Brightness is opened from settings, so leaving it goes back there.
 				shell.brightnessOpen = false;
 				shell.goToTab('settings');
 			}}
@@ -137,7 +128,6 @@
 			!hasSubscriptions ||
 			shell.importing}
 	>
-		<!-- Top Desktop Window Bar -->
 		<WindowHeader
 			title="Lumen"
 			showQuickActions={shell.currentTab !== 'settings' || shell.importing}
@@ -160,17 +150,12 @@
 
 		<p class="demo-notice sr-only">{runtime.isTauri ? '' : t('demo.notice')}</p>
 
-		<!-- The views stack in one fixed box: a tab change never moves the box,
-		     so the leaving screen stays exactly where it was (the face does not
-		     jump) while the next one slides in over it. -->
 		<div
 			class="view-content"
 			style:--tab-header-space={showTabHeader
 				? `${tabHeaderHeight}px`
 				: undefined}
 		>
-			<!-- The tab header floats over the top of the views; views that use
-			     it start below it (--tab-header-space). -->
 			{#if showTabHeader}
 				<div
 					class="tab-header-host"
@@ -268,7 +253,6 @@
 			{/if}
 		</div>
 
-		<!-- Bottom Navigation Bar -->
 		{#if !shell.importing && shell.currentTab !== 'settings' && (shell.currentTab !== 'rules' || shell.ruleChrome !== 'picker')}
 			<BottomNav
 				currentTab={shell.currentTab}
@@ -310,10 +294,6 @@
 		background-color: #08080b;
 		border-radius: var(--radius-window) var(--radius-window)
 			var(--radius-window-bottom) var(--radius-window-bottom);
-		/* Scales the entire UI (text, spacing, icons) proportionally.
-		   --app-width/height stay at their base values; the native window is resized
-		   separately to accommodate the zoomed content. macOS zooms the WebView
-		   natively instead and keeps this at 1 (see applyScale). */
 		zoom: var(--ui-css-zoom, 1);
 	}
 
@@ -333,8 +313,6 @@
 			var(--radius-window-bottom) var(--radius-window-bottom);
 		transition: background-color 0.3s ease;
 	}
-	/* Compact decorative metrics keep their cap geometry. Item names retain
-	   full line boxes so multiple lines and descenders have enough room. */
 	.design-screen :global(:is(.logo, .metric-label, .metric-val, .updated-time)),
 	.design-screen :global(.action-pill > span) {
 		text-box-trim: trim-both;
@@ -346,11 +324,6 @@
 		position: absolute;
 		inset: 0;
 		background-color: rgba(54, 54, 54, 0.85);
-		/* background-image: linear-gradient(
-      to top,
-      rgba(0, 0, 0, 0.25) 0px,
-      rgba(0, 0, 0, 0) 260px
-    ); */
 		backdrop-filter: blur(12px);
 		background-repeat: no-repeat;
 		background-position: bottom;
@@ -365,12 +338,10 @@
 	.app-ui.dim-backdrop::before {
 		opacity: 1;
 	}
-	/* Figma: #020202 under a 2% white veil. */
 	.app-ui.design-screen::before {
 		background: #070707;
 		backdrop-filter: none;
 	}
-	/* Opaque window header; the settings scroller continues the gradient below it. */
 	.app-ui.settings-open::after {
 		content: '';
 		position: absolute;
@@ -384,7 +355,6 @@
 		z-index: 30;
 	}
 
-	/* The brightness screen keeps the window header; everything else hides. */
 	.app-ui.brightness-hidden {
 		z-index: 40;
 		pointer-events: none;

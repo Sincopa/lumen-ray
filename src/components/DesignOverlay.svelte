@@ -7,7 +7,6 @@
 	interface Props {
 		labelledby: string;
 		describedby?: string;
-		/** Draw a faint inner panel behind the content. */
 		panel?: boolean;
 		dismissible?: boolean;
 		onDismiss: () => void;
@@ -37,7 +36,6 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
-<!-- Full-window dim. The header stays above it. -->
 <div
 	bind:this={overlay}
 	use:trapFocus
@@ -88,7 +86,6 @@
 		border-radius: var(--radius-window) var(--radius-window)
 			var(--radius-window-bottom) var(--radius-window-bottom);
 		background: rgba(11, 11, 11, 0.9);
-		/* The source blur radius is twice the CSS blur value. */
 		-webkit-backdrop-filter: blur(12.5px);
 		backdrop-filter: blur(12.5px);
 		transform: translate(-50%, -50%);

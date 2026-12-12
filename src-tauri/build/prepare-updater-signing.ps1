@@ -13,8 +13,6 @@ try {
     foreach ($password in $passwords) {
         $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = $password
         $arguments = @($cli, 'signer', 'sign', $probe)
-        # An explicit empty flag prevents prompting when Windows removes an
-        # empty environment variable. Non-empty passwords stay out of argv.
         if ([string]::IsNullOrEmpty($password)) { $arguments += '--password=' }
         $preference = $ErrorActionPreference
         try {

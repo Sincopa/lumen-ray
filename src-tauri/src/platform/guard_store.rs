@@ -1,4 +1,3 @@
-//! The SYSTEM service accepts persisted guard input only from protected files.
 use std::{
     fs::{File, OpenOptions},
     io::{Read, Write},
@@ -23,7 +22,6 @@ const MAX_BYTES: u64 = 1024 * 1024;
 
 pub struct Store {
     path: PathBuf,
-    // Denying delete sharing keeps the checked directory in place until exit.
     _directory: File,
 }
 

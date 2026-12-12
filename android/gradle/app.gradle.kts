@@ -1,8 +1,3 @@
-// Lumen settings for the generated app module: release signing and packaging.
-// android/scripts/init.sh applies this file, so src-tauri/gen/android stays regenerable.
-//
-// The key comes from the environment (CI) or from android/keystore.properties
-// (local, never committed). Without either, release APKs stay unsigned.
 import java.util.Properties
 
 val lumenRoot = rootDir.resolve("../../..").canonicalFile
@@ -20,8 +15,6 @@ val keyName = signingValue("LUMEN_ANDROID_KEY_ALIAS", "keyAlias")
 val keySecret = signingValue("LUMEN_ANDROID_KEY_PASSWORD", "keyPassword")
 
 extensions.configure<com.android.build.api.dsl.ApplicationExtension>("android") {
-    // The APK is downloaded from GitHub: compressed native libraries roughly halve
-    // it. Android extracts them at install; their ELF segments are 16 KB aligned.
     packaging {
         jniLibs {
             useLegacyPackaging = true

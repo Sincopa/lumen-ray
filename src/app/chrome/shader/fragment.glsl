@@ -30,8 +30,6 @@ vec3 sourceColor(int i) {
     vec3 activeC=mix(uColorA,uColorB,b);
     return mix(idleC,activeC,uPlaying);
 }
-// All membrane and scattering coordinates pass through the same flowing medium.
-// Curl-like cross derivatives keep the folds coherent over several seconds.
 vec2 warp(vec2 p) {
     vec2 x=(p-uCenter)*uDistortionScale;
     float t=uTime;
@@ -40,7 +38,6 @@ vec2 warp(vec2 p) {
     vec2 f=vec2(sin(x.y*10.1+w.x*.8-t*.13),cos(x.x*9.7+w.y*.6+t*.10));
     return p+uDomainWarp*uDeformation*(w*.043+f*.016)/(1.0+dot(x,x)*.8);
 }
-// Kept equivalent to surfaceDistance() in JS: ray roots are solved on this surface.
 float surface(vec2 q,int i) {
     vec2 v=rotate(uShape[i].x)*(q-uNuclei[i].xy);
     float r=uNuclei[i].z;
@@ -49,7 +46,6 @@ float surface(vec2 q,int i) {
     v.x+=r*.27*uDeformation*sin(v.y/max(r,.02)*2.5+phase+uTime*.13);
     float fold=sin(v.x*13.0+phase+uTime*.19)*cos(v.y*11.0-phase*.7-uTime*.14);
     float d=length(v)-r*(1.0+.22*uDeformation*fold);
-    // Neighbour potentials bend each membrane while preserving its identity.
     float pressure=0.0;
     for(int j=0;j<6;j++) {
         if(j>=uNucleiCount)break;
@@ -107,7 +103,6 @@ void main() {
         float front=.25+.75*smoothstep(-.085,.045,other);
         float arc=arcLight(q,i);
         float opacity=life*(.018+.982*arc);
-        // Subpixel core + small halo: the diffuse light cannot erase the membrane.
         float width=max(.0018*uContourThickness,aa[i]);
         vec3 highlight=mix(cs[i],vec3(1.0,.91,.77),.38);
         float outerLine=owner*gauss(field,width);
@@ -116,14 +111,10 @@ void main() {
         float fringe=owner*gauss(field+.0025,.010+width)+(1.0-owner)*gauss(d,.009)*.32;
         contours+=(highlight*core*.64+cs[i]*fringe*.31)*opacity*uContourContrast;
         glow+=cs[i]*(gauss(d,.020)*.19+gauss(d,.075)*.20)*life*(.24+.76*arc)*front;
-        // Absorption inside each lens leaves room for internal membranes and folds.
         float inner=1.0-smoothstep(-.035,.025,d);
         float folds=.62+.24*sin(q.x*8.0+q.y*9.0+uShape[i].z+uTime*.11);
         volume+=cs[i]*(gauss(d+.018,.11)*.21+inner*.075*folds)*life;
     }
-    // Each sheet originates at an actual membrane point, following its outward
-    // normal. A shared domain bends both the emitting surface and the resulting light.
-    // Unequal companion folds produce broad fans with a fine refracted edge.
     for(int j=0;j<64;j++) {
         if(j>=uRayCount)break;
         vec4 ray=uRays[j],meta=uRayMeta[j],root=uRayRoots[j];
@@ -156,8 +147,6 @@ void main() {
     vec2 air=(p-center)*vec2(.65,0.42);
     float falloff=exp(-dot(air,air)*0.65);
     float activeFill=mix(0.18,0.35,uPlaying);
-    // Wide screen-fill: a very soft base tint that covers the full canvas
-    // so the bottom doesn't appear dead black.
     vec2 airWide=(p-vec2(0.0,h*0.5))*vec2(0.30,0.18);
     float wideFill=exp(-dot(airWide,airWide)*0.45)*0.55;
     vec3 atmosphere=pigment*(falloff*0.75+wideFill+activeFill)*(mix(uAmbientGlow*0.75,uAmbientGlow,uPlaying))*(.35+.65*smoothstep(-.48,.33,p.x));

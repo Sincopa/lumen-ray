@@ -5,8 +5,6 @@ use crate::domain::{
 use serde_json::Value;
 pub fn parse(v: &Value, subscription: &str) -> Result<VpnNode> {
     let wireguard = v["protocol"] == "wireguard";
-    // Settings Lumen does not model keep the provider outbound (see
-    // `VpnNode::outbound`) instead of dropping the server.
     let (options, mut exact) = if wireguard {
         let (options, exact) = wireguard_options(&v["settings"])?;
         (Some(options), exact)
@@ -107,9 +105,6 @@ pub fn parse(v: &Value, subscription: &str) -> Result<VpnNode> {
     Ok(node)
 }
 
-/// WireGuard settings, and whether Lumen models all of them. Keys Lumen does not
-/// know (a newer Xray option, say) are left out of the fields and kept in the
-/// provider outbound.
 fn wireguard_options(settings: &Value) -> Result<(WireguardOptions, bool)> {
     if let Ok(options) = serde_json::from_value(settings.clone()) {
         return Ok((options, true));

@@ -11,12 +11,6 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/**
- * AES-256-GCM sealing with a non-exportable key in the Android Keystore.
- * Blob: version, 12-byte nonce, ciphertext with tag. Files live in
- * noBackupFilesDir, so neither cloud backup nor device transfer copies them;
- * the Keystore key would not exist on another device anyway.
- */
 internal object SecretBox {
     private const val ALIAS = "lumen.storage.wrap"
     private const val VERSION: Byte = 1
@@ -54,10 +48,6 @@ internal object SecretBox {
         return cipher.doFinal(input, 1 + NONCE, input.size - 1 - NONCE)
     }
 
-    /**
-     * The 32-byte key the Rust core uses for its own AES-GCM storage, like the
-     * macOS Keychain key. Only its sealed form touches the disk.
-     */
     fun storageKey(context: Context): ByteArray {
         val file = File(context.noBackupFilesDir, "storage-key.bin")
         if (file.isFile) {

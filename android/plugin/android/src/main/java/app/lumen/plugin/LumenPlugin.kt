@@ -80,21 +80,11 @@ class IconsArgs {
     var size: Int = 96
 }
 
-/**
- * Commands the Rust core calls. They arrive on the main thread, so anything
- * slow (Xray loading geosite, icon rendering) moves to [worker], and start/stop
- * resolve later from the service's state changes.
- */
 @TauriPlugin
 class LumenPlugin(private val activity: Activity) : Plugin(activity) {
     private val worker = Executors.newCachedThreadPool()
     private val main = Handler(Looper.getMainLooper())
 
-    /**
-     * The activity draws edge to edge, and Tauri leaves insets to the app. The
-     * WebView sits between the system bars and above the keyboard, on Lumen's
-     * dark background with light bar icons.
-     */
     override fun load(webView: WebView) {
         val window = activity.window
         window.decorView.setBackgroundColor(BACKGROUND)
@@ -107,7 +97,6 @@ class LumenPlugin(private val activity: Activity) : Plugin(activity) {
             val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime())
             val bottom = maxOf(bars.bottom, keyboard.bottom)
             (view.layoutParams as? ViewGroup.MarginLayoutParams)?.let { params ->
-                // Insets arrive on every keyboard animation frame; only a change relayouts the WebView.
                 if (params.leftMargin != bars.left || params.topMargin != bars.top ||
                     params.rightMargin != bars.right || params.bottomMargin != bottom
                 ) {
@@ -128,9 +117,6 @@ class LumenPlugin(private val activity: Activity) : Plugin(activity) {
             invoke.resolve(JSObject().put("granted", true))
             return
         }
-        // Consent was revoked, usually because another VPN app took over. A
-        // background reconnect must not pop the system dialog over other apps
-        // or take the VPN back; the user reconnects from Lumen.
         val visible = (activity as? LifecycleOwner)?.lifecycle?.currentState
             ?.isAtLeast(Lifecycle.State.RESUMED) == true
         if (!visible) {
@@ -201,11 +187,6 @@ class LumenPlugin(private val activity: Activity) : Plugin(activity) {
         LumenVpnService.stop(activity)
     }
 
-    /**
-     * Resolves [invoke] with the first state matching [done]. A start that ends
-     * in an error rejects with that error's code, so Rust sees the same codes as
-     * on desktop.
-     */
     private fun await(invoke: Invoke, timeoutMs: Long, done: (VpnState.Snapshot) -> Boolean) {
         val finished = AtomicBoolean(false)
         lateinit var listener: (VpnState.Snapshot) -> Unit
@@ -237,7 +218,6 @@ class LumenPlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun stats(invoke: Invoke) {
-        // The core's lock is held while a tunnel starts; never wait on it here.
         worker.execute { invoke.resolve(JSObject(Lumencore.queryStats(false))) }
     }
 
@@ -321,7 +301,6 @@ class LumenPlugin(private val activity: Activity) : Plugin(activity) {
                     bitmap.recycle()
                     icons.put(name, "data:image/png;base64," + Base64.encodeToString(png.toByteArray(), Base64.NO_WRAP))
                 } catch (_: Exception) {
-                    // Uninstalled or unreadable: the UI shows its placeholder.
                 }
             }
             invoke.resolve(JSObject().put("icons", icons))
@@ -343,11 +322,6 @@ class LumenPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
-    /**
-     * Shows [LauncherIconArgs.icon] on the home screen: the alias with that
-     * icon is enabled first, then the others are disabled, so the launcher is
-     * never left without an entry. DONT_KILL_APP keeps the running app alive.
-     */
     @Command
     fun setLauncherIcon(invoke: Invoke) {
         val icon = invoke.parseArgs(LauncherIconArgs::class.java).icon
@@ -411,7 +385,6 @@ class LumenPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     private companion object {
-        /** #08080B, the app viewport background. */
         const val BACKGROUND = 0xFF08080B.toInt()
         const val NOTIFICATION_REQUEST = 0x4c4e
         const val START_TIMEOUT_MS = 45_000L
@@ -419,10 +392,8 @@ class LumenPlugin(private val activity: Activity) : Plugin(activity) {
         const val MAX_ICONS = 400
         val FINAL_START = setOf(VpnState.Phase.CONNECTED, VpnState.Phase.ERROR, VpnState.Phase.IDLE)
 
-        /** The icons of Settings > App appearance; the same ids as the Rust core. */
         val LAUNCHER_ICONS = listOf("silver", "gold", "blue", "teal", "purple", "rainbow")
 
-        /** The activity-alias in AndroidManifest.xml that carries [icon]. */
         fun launcherAlias(icon: String) =
             "app.lumen.Launcher" + icon.replaceFirstChar { it.uppercaseChar() }
     }

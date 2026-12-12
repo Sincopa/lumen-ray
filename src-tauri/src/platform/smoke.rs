@@ -1,4 +1,3 @@
-//! Opt-in developer smoke. Never compiled into release builds.
 use crate::{
     domain::errors::{BackendError, Result},
     storage::repository::{Repository, Rule},
@@ -216,8 +215,6 @@ pub async fn run() -> Result<()> {
     Ok(())
 }
 
-/// Offline route-cycle check for the prepared adapter; no subscription or
-/// remote server is contacted. Requires Windows elevation through the helper.
 pub async fn warm_route_cycle() -> Result<()> {
     let original = public_ip().await?;
     let node = crate::subscription::uri::parse(
@@ -279,8 +276,6 @@ pub async fn warm_route_cycle() -> Result<()> {
     cleanup
 }
 
-/// Check the background adapter, ordinary Internet and Xray's live routing API
-/// without installing a VPN default route or contacting a private server.
 pub async fn warm_standby_isolation() -> Result<()> {
     eprintln!("STANDBY_CHECK baseline Internet");
     let original = public_ip().await?;
@@ -378,8 +373,6 @@ pub async fn warm_standby_isolation() -> Result<()> {
     Ok(())
 }
 
-/// Opt-in live check against the locally selected encrypted repository node.
-/// Prints no server address, credentials, subscription URL, or public IP.
 pub async fn warm_live() -> Result<()> {
     let data = std::path::PathBuf::from(std::env::var_os("LUMEN_TEST_DATA_DIR").ok_or_else(error)?);
     let mut repository =

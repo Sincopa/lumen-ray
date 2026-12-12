@@ -2,8 +2,6 @@
 	let { grid }: { grid: boolean } = $props();
 </script>
 
-<!-- Figma Section 5, 270:14409 and 270:14410. Each cell retargets from its
-     current geometry, so reversing a toggle never restarts the morph. -->
 <span class="layout-icon btn-icon" class:grid aria-hidden="true">
 	<span class="shape a"></span>
 	<span class="shape b"></span>
@@ -41,7 +39,6 @@
 	.d {
 		opacity: 0;
 	}
-	/* Exact Section 5 rectangles, scaled from the source 24px to the header's 28px. */
 	.layout-icon:not(.grid) .a {
 		clip-path: inset(7px 15.1667px 15.1667px 7px round 1.4433px);
 	}

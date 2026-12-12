@@ -1,15 +1,7 @@
-//! The application icon picked in Settings > App appearance.
-//!
-//! The installed files keep the default (gold) icon: the executable, the
-//! installer, the app bundle and the APK. The choice changes what the running
-//! app shows: the window, taskbar and matching shortcuts on Windows, the Dock on
-//! macOS, and the home screen entry on Android (one activity-alias per icon).
-//! The tray keeps the Lumen face whatever the choice.
 #[cfg(windows)]
 use crate::domain::errors::BackendError;
 use crate::domain::errors::Result;
 
-/// Ids shared with the UI (src/lib/services/appIcon.ts) and the Android plugin.
 pub const VARIANTS: [&str; 6] = ["silver", "gold", "blue", "teal", "purple", "rainbow"];
 pub const DEFAULT: &str = "gold";
 
@@ -17,7 +9,6 @@ pub fn is_known(icon: &str) -> bool {
     VARIANTS.contains(&icon)
 }
 
-/// The 256px artwork of `icon`.
 #[cfg(not(target_os = "android"))]
 fn artwork(icon: &str) -> &'static [u8] {
     match icon {
@@ -30,7 +21,6 @@ fn artwork(icon: &str) -> &'static [u8] {
     }
 }
 
-/// Shows `icon` now. Errors only where the platform refuses the change.
 pub async fn apply(app: &tauri::AppHandle, icon: &str) -> Result<()> {
     #[cfg(target_os = "android")]
     {
@@ -56,8 +46,6 @@ pub async fn apply(app: &tauri::AppHandle, icon: &str) -> Result<()> {
     }
 }
 
-/// Puts `icon` on the main window and its taskbar button (Windows) or the
-/// Dock (macOS).
 #[cfg(not(target_os = "android"))]
 pub fn show(app: &tauri::AppHandle, icon: &str) -> Result<()> {
     #[cfg(windows)]
@@ -100,7 +88,6 @@ pub fn show(app: &tauri::AppHandle, icon: &str) -> Result<()> {
     Ok(())
 }
 
-/// The 8-bit RGBA pixels of a bundled PNG (tauri icon writes RGBA).
 #[cfg(windows)]
 fn decode(bytes: &[u8]) -> Option<tauri::image::Image<'static>> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
@@ -140,7 +127,6 @@ mod tests {
     }
 }
 
-/// NSApp.applicationIconImage lasts while Lumen runs; the bundle keeps its own.
 #[cfg(target_os = "macos")]
 fn dock_icon(bytes: &'static [u8]) {
     use objc2::AllocAnyThread;

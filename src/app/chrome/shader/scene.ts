@@ -1,12 +1,10 @@
 import { shaderConfig as config } from './config';
 import { lerp, smooth, rng } from './math';
 
-/** Reuses typed arrays and scratch storage while solving membrane-bound ray roots. */
 export function createLightScene() {
 	let time = 0;
 	let nuclei: ReturnType<typeof makeScene>['nuclei'] = [],
 		filaments: ReturnType<typeof makeScene>['filaments'] = [];
-	// Upload only active sources and rays; GLSL ignores the unused array slots.
 	const srcData = new Float32Array(config.nucleiCount * 4),
 		shapeData = new Float32Array(config.nucleiCount * 4),
 		rayData = new Float32Array(config.rayCount * 4),
@@ -40,7 +38,6 @@ export function createLightScene() {
 			angle: r(-1, 1),
 			life: r(0.1, 2.8),
 		}));
-		// Stratified, unequal emission sites, not a uniformly spaced sunburst.
 		const rs = Array.from({ length: 64 }, (_, j) => ({
 			angle: ((j * 2.39996323 + r(-0.38, 0.38)) % (2 * Math.PI)) - Math.PI,
 			length: Math.pow(r(0, 1), 1.1),
@@ -53,7 +50,6 @@ export function createLightScene() {
 		}));
 		return { nuclei: ns, filaments: rs };
 	}
-	// Analytic optical surface in the same coordinates as GLSL surface().
 	function surfaceDistance(x: number, y: number, i: number) {
 		const k = i * 4,
 			cs = rotationData[i * 2],
@@ -109,7 +105,6 @@ export function createLightScene() {
 		);
 	}
 	function fieldDistance(x: number, y: number) {
-		// Evaluate the neighbour potential once per point, shared by all surfaces.
 		let pressure = 0;
 		for (let i = 0; i < config.nucleiCount; i++) {
 			const k = i * 4,
@@ -200,7 +195,6 @@ export function createLightScene() {
 			rotationData[i * 2] = Math.cos(shapeData[i * 4]);
 			rotationData[i * 2 + 1] = Math.sin(shapeData[i * 4]);
 		}
-		// Each source is shared by several rays. Cache frame-invariant values.
 		for (let i = 0; i < config.nucleiCount; i++) {
 			const offset = i * 4;
 			const phase = shapeData[offset + 2];
@@ -237,8 +231,6 @@ export function createLightScene() {
 			let lo = 0,
 				hi = srcData[k + 2] * 2.8 + 0.06;
 			strength *= smooth(0, 0.025, -centerDistances[i]);
-			// Follow one labelled membrane through merges/splits. 16 iterations
-			// keep root quantization well below a display pixel even at DPR 2.
 			for (let n = 0; n < 16; n++) {
 				const mid = (lo + hi) * 0.5;
 				if (

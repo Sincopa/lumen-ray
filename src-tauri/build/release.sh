@@ -1,23 +1,4 @@
 #!/usr/bin/env bash
-# Release Lumen:  npm run release -- 0.2.24
-#
-# GitHub builds Windows and macOS, but the Android APKs are built and signed
-# here: the release workflow only verifies the APKs already attached to the
-# draft release (android.yml, `prebuilt`). A tag pushed before that fails the
-# Android job, and so does a check that fails only on macOS, which this
-# Windows machine cannot run. So this script keeps the order:
-#   1. checks like CI: Rust tests and clippy on CI's toolchain, frontend checks
-#   2. bumps the version and commits it
-#   3. pushes main and starts the CI checks on GitHub (verify.yml: macOS and
-#      Windows), which run while
-#   4. the APKs are built and signed here, with the version inside each checked
-#   5. waits for those checks to pass, then attaches the APKs to the draft
-#   6. pushes the tag and waits until the release workflow has published it
-# A job GitHub never gives a runner (common for macOS) is rerun by itself, up
-# to three times. Run the script again with the same version after any other
-# failure: finished steps are skipped and failed jobs of the same commit's
-# runs are rerun. When the tag is already on GitHub, it attaches whatever the
-# draft still lacks, reruns the failed jobs of that release run and waits.
 set -euo pipefail
 
 version="${1:-}"
@@ -36,7 +17,6 @@ fail() {
 	echo "release: $*" >&2
 	exit 1
 }
-# api.github.com sometimes times out from here; retry before giving up.
 retry() {
 	local attempt
 	for attempt in 1 2 3 4 5; do
@@ -47,14 +27,12 @@ retry() {
 	return 1
 }
 
-# Build (or reuse) signed APKs of the checked-out commit in release/android.
 signed_apks() {
 	step "Signed APKs"
 	. android/scripts/env.sh
 	local tools apksigner apk
 	tools="$(ls -d "$ANDROID_HOME"/build-tools/* 2>/dev/null | sort -V | tail -1)"
 	[ -n "$tools" ] || fail "Android build-tools not found under $ANDROID_HOME"
-	# apksigner is a .bat on Windows.
 	apksigner="$(ls "$tools"/apksigner* | head -1)"
 	apks_match() {
 		local name
@@ -85,15 +63,11 @@ signed_apks() {
 
 runs_url="https://github.com/Sincopa/lumen-ray/actions/runs"
 
-# The latest run of workflow $1 on branch or tag $2 for commit $3, if any.
-# The branch is matched here: `gh run list --branch` leaves out runs GitHub
-# started minutes ago, so a fresh dispatch looked like it never appeared.
 find_run() {
 	retry gh run list --workflow "$1" --limit 30 --json databaseId,headSha,headBranch \
 		--jq ".[] | select(.headSha == \"$3\" and .headBranch == \"$2\") | .databaseId" | head -1
 }
 
-# Wait up to two minutes for that run to appear; prints its id.
 await_run() {
 	local run attempt
 	for attempt in $(seq 1 24); do
@@ -109,8 +83,6 @@ run_state() {
 	retry gh run view "$1" --json status,conclusion --jq '"\(.status) \(.conclusion)"'
 }
 
-# Rerun the failed jobs of run $1 and wait until it shows as running again:
-# the old conclusion lingers for a moment after a rerun starts.
 rerun_failed() {
 	local attempt
 	retry gh run rerun "$1" --failed >/dev/null
@@ -120,9 +92,6 @@ rerun_failed() {
 	done
 }
 
-# Wait for run $1 to pass. A job GitHub never gave a runner ("not acquired",
-# common for macOS) ends cancelled without a single step, inside a failed run;
-# such jobs are rerun up to three times. Returns 1 for any other failure.
 wait_run() {
 	local run=$1 state reruns=0 unstarted
 	while :; do
@@ -144,7 +113,6 @@ wait_run() {
 	done
 }
 
-# Start (or reuse, or rerun) the CI checks of HEAD on GitHub; sets verify_id.
 start_verify() {
 	step "CI checks on GitHub (macOS and Windows)"
 	local sha
@@ -162,14 +130,12 @@ start_verify() {
 	echo "$runs_url/$verify_id"
 }
 
-# Stop the release unless the run start_verify chose passed.
 wait_verify() {
 	step "Waiting for the CI checks"
 	wait_run "$verify_id" || fail "CI checks failed: $runs_url/$verify_id"
 	echo "passed"
 }
 
-# Wait for the release run of $tag at commit $1 to build and publish.
 wait_release() {
 	step "Waiting for the release run of $tag"
 	local run
@@ -243,7 +209,6 @@ signed_apks
 wait_verify
 
 step "Draft release $tag"
-# Listing retries only a failed request; `gh release view` also fails for a missing release.
 if retry gh release list --limit 30 --json tagName --jq '.[].tagName' | grep -qx "$tag"; then
 	retry gh release upload "$tag" "${assets[@]}" --clobber
 else

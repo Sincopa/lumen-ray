@@ -11,7 +11,6 @@
 	let { top = '68px', right = '8px', children }: Props = $props();
 </script>
 
-<!-- Grows from its trigger (top right) and leaves faster than it arrives. -->
 <div
 	class="popup-menu"
 	style="top: {top}; right: {right};"
@@ -26,13 +25,11 @@
 		position: absolute;
 		width: 197px;
 		background: #ffffff05;
-		/* Figma draws this menu without a stroke. */
 		outline: none;
 		border-radius: 24px;
 		padding: 10px 12px;
 		-webkit-backdrop-filter: blur(55px);
 		backdrop-filter: blur(55px);
-		/* box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5); */
 		display: flex;
 		flex-direction: column;
 		gap: 6px;

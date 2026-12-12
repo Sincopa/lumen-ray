@@ -1,9 +1,3 @@
-//! Routing shipped with a subscription.
-//!
-//! Clash profiles carry a `rules` list. Incy profiles arrive as a base64 JSON
-//! document in the `routing` response header or as an `incy://routing/onadd/…`
-//! line in the body. Both become ordinary rules owned by that subscription.
-
 use crate::storage::repository::{normalize_geo_tag, Rule, RuleMatcher};
 use base64::Engine;
 use serde_json::Value;
@@ -266,7 +260,6 @@ fn push_incy_list(
                 );
             }
         } else if lower.strip_prefix("regexp:").is_some() {
-            // Xray regexp rules are not accepted from a subscription.
         } else if addresses && valid_network(item) {
             push(rules, preset, RuleMatcher::Domain, item, server, nodes);
         } else if !addresses {

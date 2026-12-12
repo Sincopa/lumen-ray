@@ -9,12 +9,6 @@ import android.system.Os
 import android.util.Log
 import java.io.File
 
-/**
- * Initializes before the activity and before the Rust core reads its
- * environment: the bundled geo databases are copied out of the APK into
- * LUMEN_RUNTIME_DIR, and the Rust storage key is unsealed into LUMEN_STORAGE_KEY.
- * The key stays in this process's memory, like a key held by any keychain client.
- */
 class RuntimeProvider : ContentProvider() {
     override fun onCreate(): Boolean {
         val context = context ?: return false
@@ -38,7 +32,6 @@ class RuntimeProvider : ContentProvider() {
         val root = File(context.filesDir, ASSET_ROOT)
         val bundled = context.assets.open("$ASSET_ROOT/xray/manifest.json").use { it.readBytes() }
         val installed = File(root, "xray/manifest.json")
-        // The manifest carries the hashes; an unchanged manifest means unchanged files.
         if (installed.isFile && installed.readBytes().contentEquals(bundled) &&
             FILES.all { File(root, it).isFile }
         ) {
@@ -53,7 +46,6 @@ class RuntimeProvider : ContentProvider() {
             }
             if (!temp.renameTo(target)) error("cannot install $name")
         }
-        // Written last: an interrupted copy is repeated on the next start.
         SecretBox.writeAtomically(installed, bundled)
         return root
     }

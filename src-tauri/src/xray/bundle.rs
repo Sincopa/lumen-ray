@@ -1,5 +1,3 @@
-//! On-disk Xray executable, licenses and geo files.
-//! Starting and stopping the process lives in `crate::engine::xray`.
 use crate::{
     domain::errors::{BackendError, Result},
     runtime::{RuntimePaths, XRAY_BINARY},
@@ -31,7 +29,6 @@ const FILES: &[&str] = &[
     "geoip.dat",
     "geosite.dat",
 ];
-// One universal binary serves both Apple Silicon and Intel.
 #[cfg(not(windows))]
 const MANIFEST: &str = include_str!("../../build/manifest-macos.json");
 #[cfg(not(windows))]
@@ -40,16 +37,12 @@ const FILES: &[&str] = &["xray", "LICENSE", "xray.txt", "geoip.dat", "geosite.da
 pub fn prepare(runtime: impl Into<RuntimePaths>, data: &Path) -> Result<PathBuf> {
     let runtime = runtime.into();
     crate::xray::geo::ensure_initialized(&runtime, data)?;
-    // Android runs Xray inside the VPN service. The path only names the version
-    // directory that `geo::assets_for_core` resolves the active databases from.
     #[cfg(target_os = "android")]
     return Ok(data.join("core").join(VERSION).join(XRAY_BINARY));
     #[cfg(not(target_os = "android"))]
     prepare_files(&runtime, data, false)
 }
 
-/// The elevated helper receives a verified Geo snapshot over its authenticated pipe.
-/// It only needs the bundled executable and Wintun in its protected staging directory.
 #[cfg(windows)]
 pub fn prepare_for_tunnel(runtime: impl Into<RuntimePaths>, data: &Path) -> Result<PathBuf> {
     prepare_files(&runtime.into(), data, true)
@@ -57,7 +50,6 @@ pub fn prepare_for_tunnel(runtime: impl Into<RuntimePaths>, data: &Path) -> Resu
 
 #[cfg_attr(target_os = "android", allow(dead_code))]
 fn prepare_files(runtime: &RuntimePaths, data: &Path, tunnel: bool) -> Result<PathBuf> {
-    // Trust anchor is compiled into the application, never a mutable runtime manifest.
     let manifest: Manifest = serde_json::from_str(MANIFEST).map_err(|_| error())?;
     let universal = cfg!(target_os = "macos") && manifest.architecture == "universal";
     if (manifest.architecture != std::env::consts::ARCH && !universal)
@@ -102,7 +94,6 @@ fn prepare_files(runtime: &RuntimePaths, data: &Path, tunnel: bool) -> Result<Pa
             }
             crate::xray::updater::atomic_write(&dest, &bytes)?;
         }
-        // atomic_write creates owner-only files; this also fixes older copies.
         #[cfg(unix)]
         if name == XRAY_BINARY {
             use std::os::unix::fs::PermissionsExt;

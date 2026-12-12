@@ -17,10 +17,6 @@ pub fn parse(v: &Value, subscription: &str) -> Result<VpnNode> {
         "hysteria2" => Protocol::Hysteria,
         _ => return Err(BackendError::unsupported()),
     };
-    // Skipped are only proxies that turn certificate checks off or that need
-    // something Xray cannot run (plugins, chains, sing-box mux, legacy VMess).
-    // Every other key Lumen does not model only tunes mihomo (tfo, ip-version,
-    // early data, extra headers, ...) and is ignored, as other clients do.
     let object = v.as_object().ok_or_else(BackendError::invalid)?;
     let encryption = s_ref("encryption");
     if ["plugin", "plugin-opts", "dialer-proxy"]
@@ -140,7 +136,6 @@ pub fn parse(v: &Value, subscription: &str) -> Result<VpnNode> {
         .as_str()
         .filter(|_| !s_ref("obfs").is_empty());
     let encryption = Some(encryption).filter(|value| !["", "none"].contains(value));
-    // Headers besides Host (a token, say) may be what lets the server in.
     let ws_headers = v["ws-opts"]["headers"]
         .as_object()
         .filter(|headers| node.transport.network == "ws" && headers.keys().any(|k| k != "Host"))

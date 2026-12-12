@@ -1,15 +1,3 @@
-//! Application guard running inside the Lumen Tunnel service.
-//!
-//! Designed for near-zero idle CPU and minimal RAM footprint:
-//! - Event-driven via Windows IP Helper (`NotifyIpInterfaceChange`), waking in
-//!   <1 ms when `LumenTun` appears or drops instead of polling every second.
-//! - Adaptive sleep intervals: infinite sleep when off, 15-30 s when VPN is up
-//!   and verified, 2-5 s when blocked (waking instantly on any network event).
-//! - Pre-filters `PROCESSENTRY32W.szExeFile` before calling `OpenProcess` /
-//!   `QueryFullProcessImageNameW` with a stack buffer, avoiding 99% of syscalls
-//!   and heap allocations during process scans.
-//! - Caches a single `reqwest::Client` per tunnel IPv4 address (no repeated OS
-//!   root-cert loads) and drops it as soon as the tunnel goes down.
 use crate::platform::{kill_switch::TUNNEL_V4, kill_switch_scope::lower};
 use std::{
     collections::{HashMap, HashSet},
@@ -59,11 +47,9 @@ const BLOCKED_LOCKED_INTERVAL: Duration = Duration::from_secs(5);
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(30);
 const CLOUDFLARE_TRACE_URL: &str = "https://1.1.1.1/cdn-cgi/trace";
 
-/// Configuration pushed from Lumen to the service.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GuardConfig {
-    /// Full validated `.exe` paths to guard (listed apps + versions + folder exes).
     #[serde(default)]
     pub apps: Vec<String>,
     #[serde(default)]
@@ -82,22 +68,18 @@ impl GuardConfig {
     }
 }
 
-/// Persisted on disk in `C:\ProgramData\Lumen\kill_switch_guard.json`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GuardState {
     #[serde(default)]
     pub config: GuardConfig,
-    /// Exact paths currently carrying an `icacls /deny *S-1-1-0:(X)` ACE.
     #[serde(default)]
     pub locked_files: Vec<String>,
 }
 
-/// Live status reported back to Lumen UI.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GuardSnapshot {
-    /// `"off" | "allowed" | "checking" | "blocked"`
     pub state: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub country: Option<String>,
@@ -127,20 +109,15 @@ impl Verdict {
 #[derive(Default)]
 struct GeoCache {
     tunnel_ip: Option<Ipv4Addr>,
-    /// Reused across geo checks on the same tunnel IP to avoid reloading TLS
-    /// root certificates on every check; dropped when the tunnel goes down.
     client: Option<reqwest::Client>,
     country: Option<String>,
     checked_at: Option<Instant>,
-    /// When we first started failing on the current tunnel without a fresh answer.
     failing_since: Option<Instant>,
 }
 
 struct Runtime {
     state: GuardState,
     revision: u64,
-    /// Processes we suspended: `pid -> creation_time` (prevents PID-reuse bugs
-    /// and prevents double-suspending with `NtSuspendProcess`).
     frozen: HashMap<u32, u64>,
     verdict: Verdict,
     country: Option<String>,
@@ -162,8 +139,6 @@ impl Default for Runtime {
 
 static RUNTIME: OnceLock<Mutex<Runtime>> = OnceLock::new();
 static WAKE: OnceLock<Notify> = OnceLock::new();
-// Every OS enforcement operation and configuration change takes this lock.
-// A watchdog result may be stale after an await; it checks revision under it.
 static ENFORCEMENT: Mutex<()> = Mutex::new(());
 
 fn runtime() -> &'static Mutex<Runtime> {
@@ -174,7 +149,6 @@ fn wake() -> &'static Notify {
     WAKE.get_or_init(Notify::new)
 }
 
-/// Normalize country codes to unique, uppercase 2-letter ISO codes.
 pub fn normalize_countries(list: &[String]) -> Vec<String> {
     let mut out = Vec::new();
     for item in list {
@@ -248,8 +222,6 @@ fn load_persisted() -> std::result::Result<GuardState, ()> {
             &protected,
         )
         .map_err(|_| std::io::Error::other("Invalid persisted guard targets"))?;
-        // Failed removals can outlive several successive lists of MAX_APPS.
-        // Validate every path without discarding that recovery history.
         let windows = super::kill_switch::windows_directory();
         let mut locked = Vec::new();
         for batch in state.locked_files.chunks(super::kill_switch::MAX_APPS) {
@@ -277,8 +249,6 @@ fn save_persisted(state: &GuardState) -> bool {
     }
     result.is_ok()
 }
-
-// Kernel interface-change notification ---------------------------------------
 
 unsafe extern "system" fn on_interface_change(
     _: *const core::ffi::c_void,
@@ -320,8 +290,6 @@ impl Drop for InterfaceWatch {
     }
 }
 
-// NtSuspendProcess / NtResumeProcess -----------------------------------------
-
 type NtProcessFn = unsafe extern "system" fn(HANDLE) -> i32;
 
 struct NtProcessApi {
@@ -361,7 +329,6 @@ fn change_process_checked(pid: u32, expected_created: u64, resume: bool) -> bool
             pid,
         );
         if handle.is_null() {
-            // A process that has exited needs no resume; access failures do.
             return resume && GetLastError() == ERROR_INVALID_PARAMETER;
         }
         let mut times = [FILETIME::default(); 4];
@@ -395,7 +362,6 @@ fn process_finished(pid: u32, expected_created: u64) -> bool {
     }
 }
 
-/// Query full path + creation time for a single PID using a small stack buffer.
 fn query_pid_info(pid: u32) -> Option<(String, u64)> {
     unsafe {
         let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
@@ -423,8 +389,6 @@ fn query_pid_info(pid: u32) -> Option<(String, u64)> {
     }
 }
 
-/// Fast process scan: pre-filters by `PROCESSENTRY32W.szExeFile` before opening
-/// any process handle or querying full paths.
 fn matching_processes(
     target_paths: &HashSet<String>,
     target_names: &HashSet<String>,
@@ -463,138 +427,11 @@ fn matching_processes(
     found
 }
 
-// Tunnel & Geo-check ---------------------------------------------------------
-
-fn in_v4_subnet(ip: Ipv4Addr, (net, prefix): (Ipv4Addr, u8)) -> bool {
-    let mask = if prefix == 0 {
-        0
-    } else {
-        u32::MAX << (32 - u32::from(prefix))
-    };
-    (u32::from(ip) & mask) == (u32::from(net) & mask)
-}
-
-/// Returns the IPv4 address of the active `LumenTun` adapter if it is up.
-pub fn tunnel_ipv4() -> Option<Ipv4Addr> {
-    let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
-    let mut size: u32 = 16 * 1024;
-    let mut buffer = vec![0u8; size as usize];
-    for _ in 0..3 {
-        let status = unsafe {
-            GetAdaptersAddresses(
-                AF_INET as u32,
-                flags,
-                std::ptr::null_mut(),
-                buffer.as_mut_ptr() as *mut IP_ADAPTER_ADDRESSES_LH,
-                &mut size,
-            )
-        };
-        if status == ERROR_BUFFER_OVERFLOW {
-            buffer.resize(size as usize, 0);
-            continue;
-        }
-        if status != NO_ERROR {
-            return None;
-        }
-        let mut current = buffer.as_ptr() as *const IP_ADAPTER_ADDRESSES_LH;
-        while !current.is_null() {
-            let adapter = unsafe { &*current };
-            if adapter.OperStatus == IfOperStatusUp {
-                let mut unicast = adapter.FirstUnicastAddress;
-                while !unicast.is_null() {
-                    let addr = unsafe { &*unicast };
-                    if !addr.Address.lpSockaddr.is_null() {
-                        let sa = unsafe { &*addr.Address.lpSockaddr };
-                        if sa.sa_family == AF_INET {
-                            let sin = unsafe { &*(addr.Address.lpSockaddr as *const SOCKADDR_IN) };
-                            let ip =
-                                Ipv4Addr::from(u32::from_be(unsafe { sin.sin_addr.S_un.S_addr }));
-                            if in_v4_subnet(ip, TUNNEL_V4) {
-                                return Some(ip);
-                            }
-                        }
-                    }
-                    unicast = addr.Next;
-                }
-            }
-            current = adapter.Next;
-        }
-        return None;
-    }
-    None
-}
-
-/// Parse `loc=XX` from Cloudflare's `/cdn-cgi/trace` response.
-pub fn parse_cloudflare_trace(body: &str) -> Option<String> {
-    for line in body.lines() {
-        if let Some(value) = line.strip_prefix("loc=") {
-            let code = value.trim().to_ascii_uppercase();
-            if code.len() == 2 && code.bytes().all(|b| b.is_ascii_alphabetic()) {
-                return Some(code);
-            }
-        }
-    }
-    None
-}
-
-fn build_tunnel_client(local_ip: Ipv4Addr) -> Option<reqwest::Client> {
-    reqwest::Client::builder()
-        .local_address(IpAddr::V4(local_ip))
-        .timeout(GEO_TIMEOUT)
-        .pool_max_idle_per_host(0)
-        .no_proxy()
-        .build()
-        .ok()
-}
-
-/// Ask Cloudflare for the exit country using a cached client bound strictly to
-/// the tunnel's local IP.
-async fn fetch_exit_country(client: &reqwest::Client) -> Option<String> {
-    let response = client.get(CLOUDFLARE_TRACE_URL).send().await.ok()?;
-    if !response.status().is_success() {
-        return None;
-    }
-    let body = response.text().await.ok()?;
-    parse_cloudflare_trace(&body)
-}
-
-/// Pure decision function for unit testing.
-fn evaluate_verdict(
-    active: bool,
-    tunnel_up: bool,
-    geo_check: bool,
-    blocked_countries: &[String],
-    country: Option<&str>,
-    geo_stale: bool,
-) -> Verdict {
-    if !active {
-        return Verdict::Off;
-    }
-    if !tunnel_up {
-        return Verdict::Blocked;
-    }
-    if !geo_check {
-        return Verdict::Allowed;
-    }
-    if geo_stale {
-        return Verdict::Blocked;
-    }
-    match country {
-        Some(code) => {
-            if blocked_countries
-                .iter()
-                .any(|blocked| blocked.eq_ignore_ascii_case(code))
-            {
-                Verdict::Blocked
-            } else {
-                Verdict::Allowed
-            }
-        }
-        None => Verdict::Checking,
-    }
-}
-
-/// Adaptive sleep duration between checks (network events still wake immediately).
+mod geo;
+#[cfg(test)]
+use geo::parse_cloudflare_trace;
+pub use geo::tunnel_ipv4;
+use geo::{build_tunnel_client, evaluate_verdict, fetch_exit_country};
 fn next_sleep(verdict: Verdict, config: &GuardConfig) -> Option<Duration> {
     match verdict {
         Verdict::Off => None,
@@ -614,10 +451,7 @@ fn next_sleep(verdict: Verdict, config: &GuardConfig) -> Option<Duration> {
     }
 }
 
-// Enforcement helpers --------------------------------------------------------
-
 fn apply_block(targets: &[String], freeze: bool, lock: bool) {
-    // 1. Launch lock: persist paths BEFORE adding an execute deny.
     if lock {
         let to_lock: Vec<String> = {
             let mut rt = runtime().lock().unwrap_or_else(|e| e.into_inner());
@@ -656,7 +490,6 @@ fn apply_block(targets: &[String], freeze: bool, lock: bool) {
         unlock_all_locked();
     }
 
-    // 2. Process freeze: pre-filtered by executable filename.
     if freeze {
         let target_paths: HashSet<String> = targets.iter().map(|p| lower(p)).collect();
         let target_names: HashSet<String> = targets
@@ -688,7 +521,6 @@ fn unlock_paths_with(paths: &[String], mut unlock: impl FnMut(&str) -> bool) -> 
     paths.iter().filter(|path| !unlock(path)).cloned().collect()
 }
 
-/// Keep failed paths until Windows actually removes the launch deny.
 fn unlock_paths(paths: &[String]) -> bool {
     let failed: HashSet<String> = unlock_paths_with(paths, super::guard_acl::remove_execute_deny)
         .iter()
@@ -734,7 +566,6 @@ fn resume_all_frozen() {
     }
 }
 
-/// Unlock and resume any apps that were removed from `new_targets`.
 fn release_removed(new_targets: &[String]) {
     let keep: HashSet<String> = new_targets.iter().map(|p| lower(p)).collect();
     let removed_locks: Vec<String> = {
@@ -781,15 +612,11 @@ fn release_removed(new_targets: &[String]) {
     }
 }
 
-// Public API -----------------------------------------------------------------
-
-/// Whether the guard watchdog requires the service to stay running.
 pub fn is_active() -> bool {
     let rt = runtime().lock().unwrap_or_else(|e| e.into_inner());
     rt.state.config.is_active() || !rt.state.locked_files.is_empty() || !rt.frozen.is_empty()
 }
 
-/// Load persisted guard state from disk (called when the service starts).
 pub fn init_from_disk() {
     let _enforcement = ENFORCEMENT.lock().unwrap_or_else(|e| e.into_inner());
     let loaded = load_persisted().unwrap_or_default();
@@ -801,7 +628,6 @@ pub fn init_from_disk() {
     }
 }
 
-/// Update guard configuration from an IPC request.
 pub fn update(mut config: GuardConfig) -> bool {
     let _enforcement = ENFORCEMENT.lock().unwrap_or_else(|e| e.into_inner());
     config.blocked_countries = normalize_countries(&config.blocked_countries);
@@ -837,7 +663,6 @@ pub fn update(mut config: GuardConfig) -> bool {
     true
 }
 
-/// Current live snapshot for the Lumen UI.
 pub fn snapshot() -> GuardSnapshot {
     let rt = runtime().lock().unwrap_or_else(|e| e.into_inner());
     GuardSnapshot {
@@ -848,8 +673,6 @@ pub fn snapshot() -> GuardSnapshot {
     }
 }
 
-/// Immediately unlock every locked file, resume every frozen process, and clear
-/// the guard config. Safe to call even outside the service (e.g. uninstaller).
 pub fn emergency_unlock() -> bool {
     let _enforcement = ENFORCEMENT.lock().unwrap_or_else(|e| e.into_inner());
     let loaded = load_persisted();
@@ -886,7 +709,6 @@ fn resume_on_stop() {
     resume_all_frozen();
 }
 
-/// Background watchdog task spawned inside `service::serve`.
 pub async fn run_watchdog(mut stop: watch::Receiver<bool>) {
     init_from_disk();
     let _net_watch = InterfaceWatch::new();
@@ -903,8 +725,6 @@ pub async fn run_watchdog(mut stop: watch::Receiver<bool>) {
                     _ = tokio::time::sleep(duration) => {}
                 }
             }
-            // Guard is off: park completely with 0 CPU and 0 allocations until
-            // enabled or service stops.
             None => {
                 tokio::select! {
                     _ = async { let _ = stop.wait_for(|s| *s).await; } => {
@@ -977,7 +797,6 @@ async fn step() -> Option<Duration> {
         }
         match tun_ip {
             None => {
-                // Drop cached HTTP client immediately when tunnel is down.
                 rt.geo = GeoCache::default();
                 (None, None, false)
             }
@@ -1061,136 +880,4 @@ async fn step() -> Option<Duration> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn failed_unlocks_remain_retryable() {
-        let paths = vec!["first.exe".into(), "retry.exe".into(), "last.exe".into()];
-        let failed = unlock_paths_with(&paths, |path| path != "retry.exe");
-        assert_eq!(failed, vec!["retry.exe"]);
-        assert!(unlock_paths_with(&failed, |_| true).is_empty());
-    }
-
-    #[tokio::test]
-    async fn stale_watchdog_work_cannot_publish_or_enforce() {
-        // No real process, file, network or global guard state is modified.
-        let stale = {
-            let rt = runtime().lock().unwrap_or_else(|e| e.into_inner());
-            rt.revision.wrapping_sub(1)
-        };
-        assert_eq!(
-            enforce(
-                stale,
-                GuardConfig::default(),
-                Verdict::Blocked,
-                Some("RU".into())
-            )
-            .await,
-            Some(Duration::ZERO)
-        );
-    }
-
-    #[test]
-    fn normalizes_country_codes() {
-        let got = normalize_countries(&[
-            " ru ".into(),
-            "CN".into(),
-            "ru".into(),
-            "bad".into(),
-            "12".into(),
-            "by".into(),
-        ]);
-        assert_eq!(got, vec!["RU", "CN", "BY"]);
-    }
-
-    #[test]
-    fn parses_cloudflare_trace_country() {
-        let body = "fl=123f45\nh=1.1.1.1\nip=1.2.3.4\nloc=NL\ntls=TLSv1.3\n";
-        assert_eq!(parse_cloudflare_trace(body).as_deref(), Some("NL"));
-        assert_eq!(parse_cloudflare_trace("fl=123\nloc=invalid\n"), None);
-        assert_eq!(parse_cloudflare_trace("fl=123\n"), None);
-    }
-
-    #[test]
-    fn verdict_enforces_fail_closed_geo_and_tunnel() {
-        let blocked = vec!["RU".into(), "CN".into()];
-        assert_eq!(
-            evaluate_verdict(false, false, true, &blocked, None, false),
-            Verdict::Off
-        );
-        assert_eq!(
-            evaluate_verdict(true, false, true, &blocked, Some("NL"), false),
-            Verdict::Blocked
-        );
-        assert_eq!(
-            evaluate_verdict(true, true, false, &blocked, None, false),
-            Verdict::Allowed
-        );
-        assert_eq!(
-            evaluate_verdict(true, true, true, &blocked, None, false),
-            Verdict::Checking
-        );
-        assert_eq!(
-            evaluate_verdict(true, true, true, &blocked, Some("RU"), false),
-            Verdict::Blocked
-        );
-        assert_eq!(
-            evaluate_verdict(true, true, true, &blocked, Some("NL"), false),
-            Verdict::Allowed
-        );
-        assert_eq!(
-            evaluate_verdict(true, true, true, &blocked, Some("NL"), true),
-            Verdict::Blocked
-        );
-    }
-
-    #[test]
-    fn adaptive_sleep_avoids_busy_polling() {
-        let cfg = GuardConfig {
-            apps: vec![r"C:\Apps\Example\example.exe".into()],
-            freeze_processes: true,
-            block_launch: true,
-            geo_check: true,
-            blocked_countries: vec!["RU".into()],
-        };
-        assert_eq!(next_sleep(Verdict::Off, &cfg), None);
-        assert_eq!(next_sleep(Verdict::Allowed, &cfg), Some(GEO_TTL));
-        assert_eq!(
-            next_sleep(Verdict::Blocked, &cfg),
-            Some(BLOCKED_LOCKED_INTERVAL)
-        );
-
-        let no_geo = GuardConfig {
-            geo_check: false,
-            block_launch: false,
-            ..cfg
-        };
-        assert_eq!(
-            next_sleep(Verdict::Allowed, &no_geo),
-            Some(HEARTBEAT_INTERVAL)
-        );
-        assert_eq!(
-            next_sleep(Verdict::Blocked, &no_geo),
-            Some(BLOCKED_FREEZE_ONLY_INTERVAL)
-        );
-    }
-
-    #[test]
-    fn guard_state_round_trips_on_disk() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("guard.json");
-        let state = GuardState {
-            config: GuardConfig {
-                apps: vec![r"C:\Apps\Example\example.exe".into()],
-                freeze_processes: true,
-                block_launch: true,
-                geo_check: true,
-                blocked_countries: vec!["RU".into(), "CN".into()],
-            },
-            locked_files: vec![r"C:\Apps\Example\example.exe".into()],
-        };
-        save_state_to(&file, &state);
-        assert_eq!(load_state_from(&file), state);
-    }
-}
+mod tests;

@@ -13,7 +13,6 @@
 	interface Props {
 		onClose: () => void;
 		onSuccess?: () => void;
-		/** Link handed over by a `lumen://` deep link. */
 		initialSource?: string;
 	}
 
@@ -21,10 +20,8 @@
 
 	let name = $state('');
 	let source = $state('');
-	// Figma "add profile": the name hides under "Дополнительные настройки".
 	let advanced = $state(false);
 
-	// The field shows an https:// prefix, so it is left out of the value.
 	const stripHttps = (value: string) => value.replace(/^\s*https:\/\//i, '');
 
 	$effect(() => {
@@ -165,7 +162,6 @@
 		padding-top: 16px;
 		box-sizing: border-box;
 	}
-	/* Title at y=88, the link 24px under it, the toggle 16px under the link. */
 	.form-container {
 		display: flex;
 		flex-direction: column;
@@ -179,7 +175,6 @@
 		margin-bottom: 8px;
 		padding: 0;
 	}
-	/* "Дополнительные настройки" and the thin arrow, both at 50%. */
 	.advanced-toggle {
 		display: flex;
 		align-items: center;
@@ -212,7 +207,6 @@
 			opacity: 0.8;
 		}
 	}
-	/* 12px under the toggle (the column gap is 16). */
 	.advanced-fields {
 		display: flex;
 		flex-direction: column;

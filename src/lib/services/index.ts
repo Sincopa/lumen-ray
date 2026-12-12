@@ -9,7 +9,7 @@ let storage: StoragePort | undefined;
 try {
 	storage = typeof localStorage !== 'undefined' ? localStorage : undefined;
 } catch {
-	/* Session-only mode. */
+	// Storage access can throw in restricted webviews.
 }
 
 export const catalog = runtime.isTauri

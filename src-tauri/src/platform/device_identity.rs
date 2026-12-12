@@ -5,11 +5,8 @@ use crate::{
 use sha2::{Digest, Sha256};
 use std::{io::Write, path::PathBuf, sync::RwLock};
 
-/// Mixed into the device-id hash so the digest is specific to Lumen.
-/// The salt is public. Changing it gives existing installs a new id.
 pub const LUMEN_HWID_SALT: &[u8] = b"lumen-ray-device-identity-v1";
 
-/// Cap for the DPAPI identity file. Larger files are rejected.
 pub const MAX_IDENTITY_FILE_SIZE: usize = 4096;
 
 #[cfg(not(target_os = "macos"))]
@@ -27,7 +24,6 @@ const PROTECTOR: &str = "Windows DPAPI";
 #[cfg(target_os = "macos")]
 const PROTECTOR: &str = "macOS Keychain";
 
-/// Accepted length of an `x-hwid` value.
 pub const MIN_HWID_LEN: usize = 10;
 pub const MAX_HWID_LEN: usize = 64;
 
@@ -35,7 +31,6 @@ fn hwid_error(message: impl Into<String>) -> BackendError {
     BackendError::new("HWID_UNAVAILABLE", message)
 }
 
-/// `HWID_PREFIX` plus 10 to 64 characters from `[A-Za-z0-9=-]`.
 pub fn is_valid_hwid(hwid: &str) -> bool {
     let len = hwid.len();
     if !(MIN_HWID_LEN..=MAX_HWID_LEN).contains(&len) {
@@ -48,7 +43,6 @@ pub fn is_valid_hwid(hwid: &str) -> bool {
         .all(|c| c.is_ascii_alphanumeric() || c == '=' || c == '-')
 }
 
-/// Short form for logs, for example `win-abcd...1234`.
 pub fn mask_hwid(hwid: &str) -> String {
     if hwid.len() <= 12 {
         format!("{HWID_PREFIX}***")
@@ -57,7 +51,6 @@ pub fn mask_hwid(hwid: &str) -> String {
     }
 }
 
-/// Printable ASCII, no control characters, at most 256 bytes.
 pub fn is_safe_header_value(s: &str) -> bool {
     let trimmed = s.trim();
     !trimmed.is_empty()
@@ -67,7 +60,6 @@ pub fn is_safe_header_value(s: &str) -> bool {
             .all(|c| c.is_ascii() && !c.is_ascii_control())
 }
 
-/// `HWID_PREFIX` and 32 hex chars from the first 16 bytes of SHA-256(salt || seed).
 pub fn generate_hwid_from_seed(seed: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(LUMEN_HWID_SALT);
@@ -82,7 +74,6 @@ pub fn generate_hwid_from_seed(seed: &str) -> String {
     format!("{HWID_PREFIX}{hex}")
 }
 
-/// `HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid`.
 #[cfg(windows)]
 pub fn read_machine_seed() -> Option<String> {
     use winreg::enums::*;
@@ -106,7 +97,6 @@ pub fn read_machine_seed() -> Option<String> {
     }
 }
 
-/// `IOPlatformUUID`, stable across reinstalls of macOS on this Mac.
 #[cfg(target_os = "macos")]
 pub fn read_machine_seed() -> Option<String> {
     let output = std::process::Command::new("/usr/sbin/ioreg")
@@ -159,7 +149,6 @@ fn sysctl(name: &std::ffi::CStr) -> Option<String> {
     is_safe_header_value(&value).then_some(value)
 }
 
-/// Registry version, for example `10.0.26200`. Falls back to `10.0`.
 #[cfg(windows)]
 pub fn read_os_version() -> String {
     use winreg::enums::*;
@@ -211,7 +200,6 @@ pub fn read_os_version() -> String {
     "10.0".to_string()
 }
 
-/// BIOS product name, when the registry value is usable as a header.
 #[cfg(windows)]
 pub fn read_device_model() -> Option<String> {
     use winreg::enums::*;
@@ -282,7 +270,6 @@ pub fn read_device_model() -> Option<String> {
     None
 }
 
-/// DPAPI file that stores the device id for this Windows user.
 pub struct DeviceIdentityStore {
     path: PathBuf,
     secret_store: Box<dyn SecretStore>,
@@ -304,9 +291,6 @@ impl DeviceIdentityStore {
         }
     }
 
-    /// Attempts to load an existing persisted HWID.
-    /// Returns Ok(None) if the identity file does not exist yet.
-    /// Returns an error if the file exists but is corrupted, oversized, or fails decryption.
     pub fn load(&self) -> Result<Option<String>> {
         if !self.path.exists() {
             return Ok(None);
@@ -346,7 +330,6 @@ impl DeviceIdentityStore {
         Ok(Some(trimmed.to_string()))
     }
 
-    /// Atomically persists an HWID to the identity file after encrypting with DPAPI.
     pub fn save(&self, hwid: &str) -> Result<()> {
         if !is_valid_hwid(hwid) {
             return Err(hwid_error("Cannot persist invalid HWID format"));
@@ -378,7 +361,6 @@ impl DeviceIdentityStore {
     }
 }
 
-/// Values sent to the subscription host.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeviceIdentity {
     pub hwid: String,
@@ -387,7 +369,6 @@ pub struct DeviceIdentity {
     pub device_model: Option<String>,
 }
 
-/// Loads the device id once and keeps it for the process.
 pub struct DeviceIdentityManager {
     store: DeviceIdentityStore,
     cached: RwLock<Option<DeviceIdentity>>,
@@ -401,9 +382,6 @@ impl DeviceIdentityManager {
         }
     }
 
-    /// Returns the cached device identity or loads/creates it once.
-    /// If loading or secure persistence fails, returns a typed error and does NOT
-    /// silently generate a transient HWID per request.
     pub fn get_or_init(&self) -> Result<DeviceIdentity> {
         if let Ok(guard) = self.cached.read() {
             if let Some(ref identity) = *guard {
@@ -416,7 +394,6 @@ impl DeviceIdentityManager {
             .write()
             .map_err(|_| hwid_error("Device identity lock poisoned"))?;
 
-        // Re-check after acquiring write lock
         if let Some(ref identity) = *guard {
             return Ok(identity.clone());
         }

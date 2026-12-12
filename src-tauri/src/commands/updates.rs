@@ -12,24 +12,16 @@ use tauri_plugin_updater::UpdaterExt;
 #[cfg(not(target_os = "android"))]
 const DEFAULT_UPDATE_ENDPOINT: &str =
     "https://github.com/Sincopa/lumen-ray/releases/latest/download/latest.json";
-// Public verification keys are safe to ship with the application. The private signing key
-// remains stored only in GitHub Actions secrets.
 #[cfg(not(target_os = "android"))]
 const DEFAULT_UPDATE_PUBLIC_KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDI4NzdGRUNENEU4QzJBMDgKUldRSUtveE96ZjUzS1BpTnFIR1ozMlNYSDNPcXNlZzFwSXJmeWVjbGh3OEhXcm8xRmMxRlJobEEK";
 
-/// The whole manifest request. Without a limit a request that stalls (the
-/// tunnel coming up and re-routing traffic mid-request, a throttled CDN) kept
-/// the check spinning forever, and later checks waited on it.
 #[cfg(not(target_os = "android"))]
 const UPDATE_CHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
-/// Connecting, and silence between two reads. Bounds the package download
-/// too without capping how long a slow but moving download may take.
 #[cfg(not(target_os = "android"))]
 const UPDATE_CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 #[cfg(not(target_os = "android"))]
 const UPDATE_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
-/// What the last check found, so installing it does not ask GitHub again.
 #[cfg(not(target_os = "android"))]
 static FOUND_UPDATE: std::sync::Mutex<Option<tauri_plugin_updater::Update>> =
     std::sync::Mutex::new(None);
@@ -97,7 +89,6 @@ pub async fn install_application_update(
     app: tauri::AppHandle,
 ) -> Result<()> {
     let _guard = state.updates.lock().await;
-    // The home notice and the settings button both follow a check.
     let cached = found_update().take();
     let update = match cached {
         Some(update) => Some(update),
@@ -107,7 +98,6 @@ pub async fn install_application_update(
         })?,
     };
     if let Some(update) = update {
-        // The home screen draws a progress bar from these; one event per percent.
         let progress_app = app.clone();
         let mut downloaded: u64 = 0;
         let mut reported: Option<u64> = None;
@@ -130,15 +120,11 @@ pub async fn install_application_update(
         update
             .install(bytes)
             .map_err(|_| BackendError::new("UPDATE_FAILED", "Could not install signed update"))?;
-        // The Windows installer runs silently (plugins.updater.windows.installMode
-        // is "quiet") and starts Lumen again; on macOS only the bundle was replaced.
         #[cfg(target_os = "macos")]
         app.request_restart();
     }
     Ok(())
 }
-/// Android APKs come from GitHub Releases; Android itself checks that an update
-/// carries the same signature before installing it.
 #[cfg(target_os = "android")]
 const RELEASES_API: &str = "https://api.github.com/repos/Sincopa/lumen-ray/releases/latest";
 #[cfg(target_os = "android")]
@@ -190,7 +176,6 @@ pub async fn check_application_update(app: tauri::AppHandle) -> Result<Applicati
     })
 }
 
-/// Opens the release page; the APK is installed by Android's package installer.
 #[cfg(target_os = "android")]
 #[tauri::command]
 pub async fn install_application_update() -> Result<()> {
@@ -208,19 +193,12 @@ pub fn version(path: &std::path::Path) -> String {
 pub async fn check_core_update(
     state: tauri::State<'_, Arc<AppState>>,
 ) -> Result<Option<updater::CoreUpdate>> {
-    // The Android core is compiled into the APK and updates with it.
     if cfg!(target_os = "android") {
         return Ok(None);
     }
     let current = version(&state.core.read().await);
     updater::check(&current).await
 }
-/// Checks GitHub for a newer Xray release after every launch, which includes
-/// the first launch after an application update, and installs it.
-///
-/// The download is verified like a manual update and must accept the selected
-/// server's configuration. A running tunnel keeps the core it started with; the
-/// new one serves the next connection, so a launch never drops the VPN.
 #[cfg(not(target_os = "android"))]
 pub async fn update_core_in_background(state: &AppState) -> Result<Option<String>> {
     let current = state.core.read().await.clone();
@@ -229,8 +207,6 @@ pub async fn update_core_in_background(state: &AppState) -> Result<Option<String
     };
     let directory = state.data.join("core");
     let candidate = updater::prepare(&update.version, &directory).await?;
-    // Slow GitHub/CDN requests must not hold up a user connection. Only the
-    // local validation and activation participate in the maintenance transaction.
     let _guard = state.updates.lock().await;
     if !updater::newer(&update.version, &version(&state.core.read().await)) {
         return Ok(None);

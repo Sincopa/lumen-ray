@@ -1,8 +1,3 @@
-/*
- * Styles for the rule editor. Every rule is scoped under .rule-editor-view,
- * so the shared class names (.field-group, .error-msg, ...) stay inside this editor.
- */
-
 .rule-editor-view {
 	position: relative;
 	display: flex;
@@ -22,8 +17,6 @@
 	min-height: 0;
 }
 
-/* Step 1: Figma "Выберите категорию". The title, then 64px rows: a 32px
-   glyph and the kind in 16px at 75%, lit on hover. */
 .rule-editor-view .type-step {
 	display: flex;
 	flex-direction: column;
@@ -83,7 +76,6 @@
 	letter-spacing: -0.32px;
 }
 
-/* The type step leaves only the back button, centred on the bar. */
 .rule-editor-view .design-action-bar.back-only {
 	justify-content: center;
 }
@@ -92,20 +84,16 @@
 	display: inline-flex;
 }
 
-/* Step 2: form. */
 .rule-editor-view .form-container {
 	display: flex;
 	flex-direction: column;
 	gap: 24px;
 	width: 100%;
-	/* Figma puts the first label's cap height at y=88. */
 	padding: 4px 9px 96px;
 	overflow-y: auto;
 	box-sizing: border-box;
 }
-/* "Добавление домена": 24px Medium, the verb at 50%, the type on its own line. */
 .rule-editor-view .editor-title {
-	/* Two 26.4px lines from y=88, then the 24px gap: the first field at y=164. */
 	margin: 0 0 -1px;
 	padding: 0;
 	color: #fff;
@@ -128,7 +116,6 @@
 	line-height: 1.4;
 }
 
-/* Inside the process picker field. */
 .rule-editor-view .process-count {
 	font-weight: 600;
 }

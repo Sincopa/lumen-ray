@@ -1,35 +1,17 @@
-//! What the kill switch covers beyond the files on its list.
-//!
-//! Windows Filtering Platform names a program by its exact path. It cannot
-//! match a folder: a `FWP_MATCH_PREFIX` condition on the program identity is
-//! accepted and then never matches. So Lumen works out the paths itself:
-//!
-//! - Versions. A program that lives in a folder named after its version (a
-//!   Store package, Squirrel's `app-1.0.9035`, `2.1.335\b4d854cb6e07`) moves
-//!   on every update. Every installed version is filtered, and a new one is
-//!   added as soon as it is installed (`watch` in commands::kill_switch).
-//! - Programs a listed program starts. Its own components (a command-line tool an
-//!   app downloads into its data folder) are added to the list. Shared
-//!   tools such as node.exe or git.exe are only suggested: a filter blocks a
-//!   file for every program that runs it, not only for the one that started it.
 use std::{
     collections::{HashMap, HashSet},
     path::{Component, Path, PathBuf},
 };
 
-/// Versions of one program kept at most; more are leftovers of updates.
 const VERSIONS: usize = 16;
 
-/// A folder level of a program's path.
 #[derive(Clone, Debug, PartialEq)]
 enum Level {
-    /// A folder that keeps its name (original case).
     Exact(String),
-    /// A version: `2.1.335`, `v1.2`, or Squirrel's `app-1.0.9035`.
-    Version { squirrel: bool },
-    /// A build hash below a version: `b4d854cb6e07`.
+    Version {
+        squirrel: bool,
+    },
     Hash,
-    /// A Store package folder, `Name_Version_Arch_Resource_Publisher`.
     Package {
         name: String,
         arch: String,
@@ -37,17 +19,13 @@ enum Level {
     },
 }
 
-/// A program whose path changes from version to version.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pattern {
-    /// The folder above the first level that changes.
     anchor: PathBuf,
     levels: Vec<Level>,
-    /// The program's file name, as listed.
     file: String,
 }
 
-/// A path as Windows compares it: lower case, backslashes, no `\\?\` prefix.
 pub fn lower(path: &str) -> String {
     let path = path.replace('/', "\\").to_lowercase();
     path.strip_prefix(r"\\?\")
@@ -55,8 +33,6 @@ pub fn lower(path: &str) -> String {
         .unwrap_or(path)
 }
 
-/// The root (`C:\`) and the names below it; `None` for anything but an
-/// absolute path on a drive.
 fn parts(path: &Path) -> Option<(PathBuf, Vec<String>)> {
     let mut root = PathBuf::new();
     let mut names = Vec::new();
@@ -72,7 +48,6 @@ fn parts(path: &Path) -> Option<(PathBuf, Vec<String>)> {
     (root.has_root() && !names.is_empty()).then_some((root, names))
 }
 
-/// `Some(squirrel)` for a version folder name.
 fn version_like(name: &str) -> Option<bool> {
     let name = name.to_ascii_lowercase();
     let (squirrel, rest) = match name.strip_prefix("app-") {
@@ -94,7 +69,6 @@ fn hash_like(name: &str) -> bool {
         && name.bytes().any(|b| b.is_ascii_alphabetic())
 }
 
-/// Name, architecture and publisher of a Store package folder, lower case.
 fn package(folder: &str) -> Option<(String, String, String)> {
     let folder = folder.to_ascii_lowercase();
     let parts: Vec<&str> = folder.split('_').collect();
@@ -110,7 +84,6 @@ fn package(folder: &str) -> Option<(String, String, String)> {
 }
 
 impl Level {
-    /// Whether a folder `name` fills this level.
     fn accepts(&self, name: &str) -> bool {
         match self {
             Level::Exact(exact) => exact.to_lowercase() == name.to_lowercase(),
@@ -127,7 +100,6 @@ impl Level {
     }
 }
 
-/// The versioned layout of `path`; `None` when no folder in it is a version.
 pub fn pattern(path: &str) -> Option<Pattern> {
     let (root, names) = parts(Path::new(path))?;
     let (file, folders) = names.split_last()?;
@@ -167,7 +139,6 @@ pub fn pattern(path: &str) -> Option<Pattern> {
 }
 
 impl Pattern {
-    /// Whether `path` is this program in some version.
     pub fn matches(&self, path: &str) -> bool {
         let path = lower(path);
         let anchor = lower(&self.anchor.to_string_lossy());
@@ -190,11 +161,9 @@ impl Pattern {
                 .all(|(level, name)| level.accepts(name))
     }
 
-    /// The program's file in every version installed, newest first.
     pub fn expand(&self) -> Vec<PathBuf> {
         let mut found = Vec::new();
         match self.levels.split_first() {
-            // Users may not list WindowsApps; the package manager knows the folders.
             Some((
                 Level::Package {
                     name, publisher, ..
@@ -258,8 +227,6 @@ fn walk(folder: &Path, levels: &[Level], file: &str, found: &mut Vec<PathBuf>) {
     }
 }
 
-/// Install folders of the Store packages of `family` (`Name_Publisher`) that
-/// this user has.
 fn installed_packages(family: &str) -> Vec<PathBuf> {
     use windows_sys::Win32::Storage::Packaging::Appx::{
         GetPackagePathByFullName, GetPackagesByPackageFamily,
@@ -314,12 +281,10 @@ fn installed_packages(family: &str) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Whether `path` is the listed `program`, in this or another version.
 pub fn same_program(program: &str, path: &str) -> bool {
     Program::new(program).matches(path)
 }
 
-/// A listed program, read once for matching many paths.
 pub struct Program {
     path: String,
     pattern: Option<Pattern>,
@@ -333,7 +298,6 @@ impl Program {
         }
     }
 
-    /// Whether `path` is this program, in this or another version.
     pub fn matches(&self, path: &str) -> bool {
         self.path == lower(path)
             || self
@@ -343,12 +307,10 @@ impl Program {
     }
 }
 
-/// The index of the program `path` is, if it is one of `programs`.
 pub fn find(programs: &[Program], path: &str) -> Option<usize> {
     programs.iter().position(|program| program.matches(path))
 }
 
-/// Folder and file names that say where something lives, not what it is.
 const PLACES: &[&str] = &[
     "amd64",
     "app",
@@ -424,9 +386,6 @@ const PLACES: &[&str] = &[
     "x86",
 ];
 
-/// The words of a path that name a program: `acme`, `k2v7q4rjxfjjc` and
-/// `studio` in `C:\Users\me\AppData\Local\Acme-Data\acme_k2v7q4rjxfjjc\studio.exe`.
-/// The user name is left out: every program in a profile has it.
 fn words(path: &str) -> HashSet<String> {
     let path = lower(path);
     let names: Vec<&str> = path.split('\\').skip(1).collect();
@@ -448,14 +407,10 @@ fn words(path: &str) -> HashSet<String> {
     words
 }
 
-/// Whether `path` is a part of the listed `program` rather than a tool it
-/// uses: their paths share a word that names the program.
 pub fn belongs_to(path: &str, program: &str) -> bool {
     !words(path).is_disjoint(&words(program))
 }
 
-/// The name a program gives itself (its file description, as Task Manager
-/// shows it), else its file name: an app and its own tool may share one.
 pub fn program_name(path: &str) -> String {
     use windows_sys::Win32::Storage::FileSystem::{
         GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
@@ -483,12 +438,13 @@ pub fn program_name(path: &str) -> String {
             unsafe { VerQueryValueW(data.as_ptr().cast(), key.as_ptr(), &mut value, &mut length) };
         (found != 0 && !value.is_null() && length > 0).then_some((value as *const u8, length))
     };
-    // The languages the file has strings in; US English as a last resort.
     let mut languages = vec![(0x0409u16, 0x04b0u16), (0x0409, 0x04e4)];
     if let Some((value, length)) = query(r"\VarFileInfo\Translation") {
         let pairs = unsafe { std::slice::from_raw_parts(value as *const u16, length as usize / 2) };
         let found: Vec<(u16, u16)> = pairs
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|pair| (pair[0], pair[1]))
             .collect();
         languages.splice(0..0, found);
@@ -497,7 +453,6 @@ pub fn program_name(path: &str) -> String {
         for (language, codepage) in &languages {
             let key = format!(r"\StringFileInfo\{language:04x}{codepage:04x}\{field}");
             if let Some((value, length)) = query(&key) {
-                // `length` counts characters, the terminating null included.
                 let text =
                     unsafe { std::slice::from_raw_parts(value as *const u16, length as usize) };
                 let text = String::from_utf16_lossy(text);
@@ -511,17 +466,14 @@ pub fn program_name(path: &str) -> String {
     file()
 }
 
-/// A running process.
 #[derive(Clone, Debug)]
 pub struct Process {
     pub pid: u32,
     pub parent: u32,
-    /// Creation time, so a parent id reused by a later process is not a parent.
     pub created: u64,
     pub path: String,
 }
 
-/// Processes whose file Lumen may read.
 pub fn processes() -> Vec<Process> {
     use windows_sys::Win32::{
         Foundation::{CloseHandle, FILETIME, INVALID_HANDLE_VALUE},
@@ -563,9 +515,6 @@ pub fn processes() -> Vec<Process> {
     result
 }
 
-/// Programs that processes of listed programs started, directly or through
-/// others, and that are not listed themselves: each path once, with the index
-/// `listed` gives the nearest listed program above it.
 pub fn launched(
     processes: &[Process],
     listed: impl Fn(&str) -> Option<usize>,
@@ -580,12 +529,10 @@ pub fn launched(
         }
         let mut current = process;
         let mut origin = None;
-        // Bounded: a parent id may be reused by an unrelated process.
         for _ in 0..64 {
             let Some(parent) = by_pid.get(&current.parent) else {
                 break;
             };
-            // A process started after this one cannot be its parent.
             if parent.pid == current.pid || parent.created > current.created {
                 break;
             }
@@ -605,11 +552,8 @@ pub fn launched(
     result
 }
 
-/// Maximum executables collected from one app's folder tree.
 const FOLDER_EXES_LIMIT: usize = 64;
 
-/// Shared directories whose sibling `.exe` files belong to unrelated programs
-/// and must never be swept into one app's kill switch scope.
 const SHARED_FOLDERS: &[&str] = &[
     "windows",
     "system32",
@@ -631,8 +575,6 @@ const SHARED_FOLDERS: &[&str] = &[
     "tmp",
 ];
 
-/// Whether `dir` looks like a dedicated application folder rather than a drive
-/// root, user profile folder, or shared install directory.
 pub fn is_safe_app_folder(dir: &Path) -> bool {
     let Some((_, names)) = parts(dir) else {
         return false;
@@ -640,16 +582,16 @@ pub fn is_safe_app_folder(dir: &Path) -> bool {
     if names.is_empty() {
         return false;
     }
-    let last = names.last().map(|s| s.to_ascii_lowercase()).unwrap_or_default();
+    let last = names
+        .last()
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
     if SHARED_FOLDERS.contains(&last.as_str()) {
         return false;
     }
-    // `C:\Users\<user>` itself is a user profile root, not an app folder.
     if names.len() == 2 && names[0].eq_ignore_ascii_case("users") {
         return false;
     }
-    // A single top-level folder like `C:\Tools` could still hold an app,
-    // except known system/shared roots which are already filtered above.
     true
 }
 
@@ -681,9 +623,6 @@ fn collect_exes(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
     }
 }
 
-/// Every `.exe` in the application's dedicated folder (up to depth 2), so
-/// helpers and sibling binaries are covered immediately without waiting for
-/// them to launch. Returns empty if the parent is a shared directory.
 pub fn folder_executables(app: &str) -> Vec<PathBuf> {
     let Some(parent) = Path::new(app).parent() else {
         return Vec::new();
@@ -748,7 +687,6 @@ mod tests {
             r"c:\program files\windowsapps\Acme.Studio_18.40000.1.0_x64__k2v7q4rjxfjjc\app\Studio.exe"
         ));
         for other in [
-            // Another publisher, architecture, file or folder.
             r"C:\Program Files\WindowsApps\Acme.Studio_18.40000.1.0_x64__aaaaaaaaaaaaa\app\studio.exe",
             r"C:\Program Files\WindowsApps\Acme.Studio_18.40000.1.0_arm64__k2v7q4rjxfjjc\app\studio.exe",
             r"C:\Program Files\WindowsApps\Acme.Studio_18.40000.1.0_x64__k2v7q4rjxfjjc\app\other.exe",
@@ -807,21 +745,17 @@ mod tests {
         ] {
             assert!(!belongs_to(tool, STUDIO), "{tool}");
         }
-        // The user name is in every profile path; it names no program.
         assert!(!belongs_to(
             r"C:\Users\acme\AppData\Local\Programs\Tool\tool.exe",
             STUDIO
         ));
     }
 
-    /// `LUMEN_VERSIONED_EXE`: an installed program with a version in its
-    /// path, such as a Store app. Run with `--ignored --nocapture`.
     #[test]
     #[ignore = "needs an installed program named by LUMEN_VERSIONED_EXE"]
     fn expands_an_installed_program() {
         let path = std::env::var("LUMEN_VERSIONED_EXE").expect("LUMEN_VERSIONED_EXE");
         let known = pattern(&path).expect("a version in the path");
-        // Without administrator rights WindowsApps cannot be listed.
         if let Some(Level::Package {
             name, publisher, ..
         }) = known.levels.first()
@@ -876,7 +810,6 @@ mod tests {
             process(12, 11, 120, r"C:\Program Files\nodejs\node.exe"),
             process(13, 11, 121, r"C:\Program Files\nodejs\NODE.exe"),
             process(14, 12, 130, r"C:\Program Files\Git\cmd\git.exe"),
-            // Its parent id belongs to a process started after it: not a child.
             process(15, 10, 90, r"C:\Tools\old.exe"),
             process(20, 1, 100, r"C:\Tools\unrelated.exe"),
             process(21, 20, 110, r"C:\Tools\child.exe"),
@@ -905,7 +838,7 @@ mod tests {
             r"C:\Users\alice\AppData\Local\Programs"
         )));
         assert!(is_safe_app_folder(Path::new(
-            r"C:\Users\alice\AppData\Local\Programs\Claude"
+            r"C:\Users\alice\AppData\Local\Programs\MyApp"
         )));
 
         let root = tempfile::tempdir().unwrap();

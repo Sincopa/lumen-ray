@@ -18,7 +18,6 @@ pub struct FetchedSubscription {
     pub body: String,
     pub user_info: Option<SubscriptionUserInfo>,
     pub suggested_name: Option<String>,
-    /// Incy `routing` header, when the response included one.
     pub routing: Option<String>,
 }
 
@@ -34,8 +33,6 @@ fn clean_source(source: &str) -> Result<&str> {
     Ok(source)
 }
 
-/// The transport policy and the downloader must classify pasted input alike.
-/// Quoted links and links without a scheme still make a network request.
 pub fn subscription_url(source: &str) -> Result<Option<url::Url>> {
     let source = clean_source(source)?;
     let normalized;
@@ -233,8 +230,6 @@ pub fn parse_user_info(value: &str) -> Option<SubscriptionUserInfo> {
     found.then_some(info)
 }
 
-/// Builds the standardized User-Agent containing the real Lumen Cargo version
-/// and structured compatibility tokens.
 pub fn build_user_agent() -> String {
     format!(
         "Lumen/{} Clash/1.19 Xray/{}",
@@ -243,7 +238,6 @@ pub fn build_user_agent() -> String {
     )
 }
 
-/// Trait abstracting device identity resolution for subscription HTTP requests.
 pub trait DeviceIdentityProvider: Send + Sync {
     fn get_identity(&self) -> Result<DeviceIdentity>;
 }
@@ -260,7 +254,6 @@ impl DeviceIdentityProvider for DeviceIdentity {
     }
 }
 
-/// Dedicated HTTP client for subscription operations with HWID and redirect privacy support.
 #[derive(Clone)]
 pub struct SubscriptionClient {
     client: reqwest::Client,
@@ -289,7 +282,6 @@ impl SubscriptionClient {
         Self::new(Arc::new(identity))
     }
 
-    /// Creates an ephemeral subscription client for testing or standalone smoke verification.
     #[cfg(any(test, all(windows, debug_assertions)))]
     pub fn ephemeral() -> Result<Self> {
         let seed = uuid::Uuid::new_v4().to_string();
@@ -323,10 +315,8 @@ impl SubscriptionClient {
         })
     }
 
-    /// Fetches a subscription and its metadata, applying HWID headers and redirect privacy.
     pub async fn fetch_with_metadata(&self, source: &str) -> Result<FetchedSubscription> {
         let source = clean_source(source)?;
-        // Pasted keys are not fetched, and they do not get device headers.
         let Some(initial_url) = subscription_url(source)? else {
             return Ok(FetchedSubscription {
                 body: source.to_owned(),
@@ -337,7 +327,6 @@ impl SubscriptionClient {
         };
         let identity = self.identity_provider.get_identity()?;
 
-        // Header injection and safety validation
         if !is_safe_header_value(&identity.hwid)
             || !is_safe_header_value(&identity.device_os)
             || !is_safe_header_value(&identity.ver_os)
@@ -372,7 +361,6 @@ impl SubscriptionClient {
                 .map_err(|_| BackendError::invalid())?;
             request_builder = request_builder.header(reqwest::header::USER_AGENT, ua_val);
 
-            // Device headers stay on the subscription host. Another origin does not get them.
             if is_same_origin {
                 let hwid_val = reqwest::header::HeaderValue::from_str(&identity.hwid)
                     .map_err(|_| BackendError::invalid())?;
@@ -412,7 +400,6 @@ impl SubscriptionClient {
 
                 let next_url = current_url.join(location).map_err(|_| error())?;
 
-                // Do not follow an HTTPS URL onto plain HTTP.
                 if current_url.scheme() == "https" && next_url.scheme() != "https" {
                     return Err(BackendError::new(
                         "SUBSCRIPTION_FETCH_FAILED",
@@ -429,7 +416,6 @@ impl SubscriptionClient {
             break;
         }
 
-        // Device-limit headers are checked before the HTTP status.
         let headers = response.headers();
         if has_header_flag(headers, "x-hwid-not-supported") {
             return Err(BackendError::new(
@@ -447,7 +433,6 @@ impl SubscriptionClient {
             ));
         }
 
-        // Other client errors, except 429.
         if response.status().is_client_error() && response.status().as_u16() != 429 {
             return Err(BackendError::new(
                 "SUBSCRIPTION_ACCESS_DENIED",
@@ -534,7 +519,6 @@ impl SubscriptionClient {
     }
 }
 
-/// Helper function to check if a header exists case-insensitively and has value "true" or "1".
 fn has_header_flag(headers: &reqwest::header::HeaderMap, name: &str) -> bool {
     headers.get_all(name).iter().any(|val| {
         val.to_str()
@@ -591,7 +575,6 @@ mod tests {
             parse_profile_title("base64:RXhhbXBsZSBWUE4="),
             Some("Example VPN".into())
         );
-        // Base64 with cyrillic characters
         assert_eq!(
             parse_profile_title("base64:0JPRgNC40LHQvdC40Lo="),
             Some("Грибник".into())
@@ -604,12 +587,10 @@ mod tests {
             parse_profile_title("\"base64:0JPRgNC40LHQvdC40Lo=\""),
             Some("Грибник".into())
         );
-        // Raw base64 without prefix
         assert_eq!(
             parse_profile_title("0JPRgNC40LHQvdC40Lo="),
             Some("Грибник".into())
         );
-        // Percent-encoded
         assert_eq!(
             parse_profile_title("%D0%93%D1%80%D0%B8%D0%B1%D0%BD%D0%B8%D0%BA"),
             Some("Грибник".into())

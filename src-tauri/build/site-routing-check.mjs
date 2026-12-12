@@ -1,4 +1,3 @@
-// Opt-in network diagnostic. Config and credentials remain in a temporary directory.
 import { chromium } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';

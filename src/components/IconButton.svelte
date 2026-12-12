@@ -34,7 +34,6 @@
 		children,
 	}: Props = $props();
 
-	// Tooltip text. `title` wins, then `ariaLabel`.
 	let tipLabel = $derived(title ?? ariaLabel ?? '');
 </script>
 
@@ -81,7 +80,6 @@
 		transform: none !important;
 	}
 
-	/* Sizes */
 	.size-sm {
 		width: 30px;
 		height: 30px;
@@ -115,7 +113,6 @@
 		height: 22px;
 	}
 
-	/* Variants */
 	.variant-ghost {
 		background: transparent;
 	}
@@ -196,10 +193,6 @@
 		filter: none;
 		opacity: 1;
 	}
-	/* Bare design icons (headers, card actions): hover changes the icon, it
-	   never draws a circle behind it. They rest a little dimmer (the header
-	   sets --icon-rest: 0.5, Figma "top button") and light up to full white
-	   with Figma's 300 ms ease-out. */
 	.design.variant-ghost .btn-icon {
 		opacity: var(--icon-rest, 0.8);
 		transition:
@@ -214,7 +207,6 @@
 			opacity: 1;
 		}
 	}
-	/* In-card actions draw the 24px icons at 28px, as the Figma instances do. */
 	.design.size-sm .btn-icon {
 		width: 28px;
 		height: 28px;
@@ -231,11 +223,9 @@
 	.design.variant-primary:hover:not(:disabled) {
 		background: #e4e4e4;
 	}
-	/* Light buttons get the dark icon files; no filter needed. */
 	.design.variant-primary .btn-icon {
 		filter: none;
 	}
-	/* An unavailable confirm turns into dimmed glass. */
 	.design.variant-primary:disabled {
 		background: var(--design-glass-raised);
 		box-shadow: var(--design-glow);

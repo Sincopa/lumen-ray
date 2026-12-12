@@ -61,7 +61,6 @@ impl RuntimePaths {
     }
 
     pub fn is_valid(&self) -> bool {
-        // Wintun only backs the Windows TUN helper.
         has_runtime(&self.root) && (!cfg!(windows) || self.wintun_path().is_file())
     }
 }
@@ -90,8 +89,6 @@ impl From<&Path> for RuntimePaths {
     }
 }
 
-/// Android embeds Xray in the VPN service; its runtime is the geo databases
-/// RuntimeProvider copies out of the APK (LUMEN_RUNTIME_DIR).
 fn has_runtime(root: &Path) -> bool {
     if cfg!(target_os = "android") {
         root.join("xray").join("geosite.dat").is_file()
@@ -100,11 +97,9 @@ fn has_runtime(root: &Path) -> bool {
     }
 }
 
-/// Resolves runtime paths checking candidates from base dir, env vars, current_exe, and development fallbacks.
 pub fn resolve_from(base: Option<&Path>) -> Result<RuntimePaths> {
     let mut candidates = Vec::new();
 
-    // 1. Explicit base directory (e.g. from Tauri resource_dir or test override)
     if let Some(dir) = base {
         if has_runtime(dir) {
             candidates.push(dir.to_path_buf());
@@ -115,7 +110,6 @@ pub fn resolve_from(base: Option<&Path>) -> Result<RuntimePaths> {
         }
     }
 
-    // 2. Explicit environment variable override
     if let Some(env_dir) = std::env::var_os("LUMEN_RUNTIME_DIR") {
         let path = PathBuf::from(env_dir);
         if has_runtime(&path) {
@@ -127,19 +121,14 @@ pub fn resolve_from(base: Option<&Path>) -> Result<RuntimePaths> {
         }
     }
 
-    // 3. Relative to current executable (works for installed NSIS and portable releases regardless of CWD)
     if let Ok(exe) = std::env::current_exe() {
         if let Some(parent) = exe.parent() {
-            // macOS app bundle: Contents/MacOS/<exe> -> Contents/Resources/runtime
             #[cfg(target_os = "macos")]
             candidates.push(parent.join("..").join("Resources").join("runtime"));
-            // Portable or installed app layout: <dir>/runtime
             candidates.push(parent.join("runtime"));
-            // Elevated helper or nested layout: <dir>/../runtime
             candidates.push(parent.join("..").join("runtime"));
             candidates.push(parent.join("..").join("..").join("runtime"));
             candidates.push(parent.join("..").join("..").join("..").join("runtime"));
-            // Dev layout relative to target/<profile>: target/<profile>/../../src-tauri/runtime
             candidates.push(
                 parent
                     .join("..")
@@ -150,12 +139,10 @@ pub fn resolve_from(base: Option<&Path>) -> Result<RuntimePaths> {
         }
     }
 
-    // 4. Development mode / cargo test fallback via CARGO_MANIFEST_DIR
     if cfg!(debug_assertions) {
         candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("runtime"));
     }
 
-    // Check each candidate and return the first valid runtime directory
     for candidate in candidates {
         let paths = RuntimePaths::new(candidate);
         if paths.is_valid() {
@@ -166,7 +153,6 @@ pub fn resolve_from(base: Option<&Path>) -> Result<RuntimePaths> {
     Err(error())
 }
 
-/// Global resolver for runtime paths without passing an explicit base directory.
 pub fn resolve() -> Result<RuntimePaths> {
     resolve_from(None)
 }

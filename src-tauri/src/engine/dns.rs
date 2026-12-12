@@ -1,4 +1,3 @@
-//! Shared persisted DNS policy and validation; backends compile it separately.
 use crate::domain::errors::{BackendError, Result};
 use serde::{Deserialize, Serialize};
 

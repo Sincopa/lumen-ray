@@ -26,7 +26,6 @@
 			return;
 		}
 		if (!spinning) return;
-		// Finish the fade before stopping rotation; a new probe cancels this stop.
 		const timer = setTimeout(() => (spinning = false), 180);
 		return () => clearTimeout(timer);
 	});
@@ -41,7 +40,6 @@
 	}
 </script>
 
-<!-- Both layers stay mounted. Loading never adds another item to the row. -->
 <span class="ping" class:grid class:selected class:pinging aria-busy={pinging}>
 	<span class="ping-reading" use:measure>
 		<span
@@ -157,7 +155,6 @@
 		align-self: end;
 		justify-self: start;
 		color: #ffffffbf;
-		/* The glyph baseline leaves the design's 16px below the visible text. */
 		margin-bottom: -4px;
 	}
 	.grid.selected {

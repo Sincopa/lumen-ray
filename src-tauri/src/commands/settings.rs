@@ -34,7 +34,6 @@ pub async fn set_settings(
     mut settings: Settings,
 ) -> Result<SettingsDto> {
     let _transaction = state.updates.lock().await;
-    // Android always tunnels; a stale "proxy" from the UI must not change the core.
     if cfg!(target_os = "android") {
         settings.network_mode = "tun".into();
     }
@@ -56,7 +55,6 @@ pub async fn set_settings(
             || repo.settings.dns_policy != settings.dns_policy
             || repo.settings.dns_server != settings.dns_server
             || repo.settings.bypass_lan != settings.bypass_lan
-            // The core log level and the direct check inbound follow it.
             || (repo.settings.auto_routing != settings.auto_routing
                 && !cfg!(target_os = "android"));
         repo.settings = settings.clone();
@@ -115,7 +113,6 @@ pub async fn set_settings(
     })
 }
 
-/// Saves the icon picked in Settings > App appearance and shows it at once.
 #[tauri::command]
 pub async fn set_app_icon(
     state: tauri::State<'_, Arc<AppState>>,

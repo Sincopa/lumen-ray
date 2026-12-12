@@ -12,7 +12,7 @@ export interface VpnConnectionInfo {
 	demo: boolean;
 	ip: string;
 	protocol: VpnProtocol;
-	connectedAt: number; // timestamp
+	connectedAt: number;
 }
 
 export type VpnProtocol =

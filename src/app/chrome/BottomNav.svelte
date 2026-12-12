@@ -21,12 +21,9 @@
 		currentTab: Tab;
 		routingMode?: 'global' | 'rules';
 		hasSubscriptions?: boolean;
-		/** Replaces the routing-mode pill with the "add profile" button. */
 		showAdd?: boolean;
 		modeDisabled?: boolean;
-		/** Rule selection turns the tabs into "delete" and the action into "done". */
 		selection?: SelectionBar | null;
-		/** The rules list puts its presets button in place of the routing mode. */
 		onPresets?: (() => void) | null;
 		onTabChange: (tab: Tab) => void;
 		onModeChange?: (mode: 'global' | 'rules') => void;
@@ -51,7 +48,6 @@
 			icon: subscriptionsIcon,
 			label: 'nav.subscriptions',
 		},
-		// Figma draws the servers glyph smaller than the others (23px vs 34px).
 		{
 			id: 'servers' as const,
 			icon: serversIcon,
@@ -60,7 +56,6 @@
 		},
 		{ id: 'rules' as const, icon: rulesSettingsIcon, label: 'nav.rules' },
 	];
-	// One button morphs between "add", presets, the routing mode and "done".
 	let action = $derived(
 		selection
 			? 'done'
@@ -186,7 +181,6 @@
 
 <style>
 	.bottom-nav {
-		/* The tab pill: 6px padding around four 52px tabs. */
 		--pill-w: 220px;
 		position: absolute;
 		bottom: var(--nav-bottom);
@@ -199,9 +193,6 @@
 		gap: 12px;
 		z-index: 20;
 	}
-	/* Glass that changes shape carries explicit sizes, so the capsule itself
-	   springs from one shape to the next while its content dissolves inside
-	   it (iOS morph). Only these two small boxes re-lay out per frame. */
 	.nav-pill {
 		display: flex;
 		flex-shrink: 0;
@@ -221,7 +212,6 @@
 			background-color 300ms ease,
 			box-shadow 300ms ease;
 	}
-	/* The tab pill shrinks into the 42px red delete button with a 15% rim. */
 	.nav-pill.danger {
 		width: 42px;
 		height: 42px;
@@ -235,7 +225,6 @@
 		display: flex;
 		align-items: center;
 	}
-	/* The current tab's 5% pill glides to the next tab with the morph spring. */
 	.tab-indicator {
 		position: absolute;
 		top: 0;
@@ -253,8 +242,6 @@
 	.tab-indicator.hidden {
 		opacity: 0;
 	}
-	/* 52x38 tabs: a 22px glyph (34px with its built-in padding) in 8/15 padding.
-	   The current tab sits on a faint pill. */
 	.pill-btn {
 		position: relative;
 		display: grid;
@@ -271,8 +258,6 @@
 			background-color 160ms ease,
 			transform 160ms var(--ease-spring);
 	}
-	/* Figma "Подписки": the other tabs rest at 50%; the current one is full
-	   white on its pill. */
 	.pill-btn img {
 		display: block;
 		opacity: 0.5;
@@ -281,7 +266,6 @@
 	.pill-btn.active img {
 		opacity: 1;
 	}
-	/* Fills the whole red circle, so the click target matches what shows. */
 	.delete-btn {
 		display: grid;
 		place-items: center;
@@ -299,7 +283,6 @@
 	.delete-btn:disabled {
 		opacity: 0.5;
 	}
-	/* "Add" and presets: a 58px glass circle. */
 	.nav-action {
 		position: relative;
 		display: flex;
@@ -325,25 +308,20 @@
 			box-shadow 300ms ease,
 			transform 420ms var(--ease-morph);
 	}
-	/* Mode and "done" are light; "add" stays glass. */
 	.nav-action.light {
 		border-color: #fff;
 		background: var(--design-light);
 		box-shadow: inset 0 0 10.3px #fff;
 	}
-	/* "Done" is a 50px light circle, inset like the confirm buttons. */
 	.nav-action.done-action {
 		width: 50px;
 		height: 50px;
 		padding: 0;
 	}
-	/* The routing mode takes the rest of the row. */
 	.nav-action.mode-action {
 		width: calc(100% - var(--pill-w) - 12px);
 		padding: 8px 18px 8px 8px;
 	}
-	/* Liquid Glass press: the capsule swells a little and lights up under the
-	   finger on pointer-down, then springs back as it morphs. */
 	.bottom-nav .nav-action:active:not(:disabled) {
 		transform: scale(1.06);
 		background: #ffffff1f;
@@ -387,8 +365,6 @@
 	.delete-btn:active:not(:disabled) {
 		transform: scale(0.94);
 	}
-	/* Narrow windows tighten the tabs and keep the mode toggle as an icon so
-	   the row still fits. */
 	@media (max-width: 350px) {
 		.bottom-nav {
 			--pill-w: 188px;
@@ -408,7 +384,6 @@
 		}
 	}
 	@media (hover: hover) and (pointer: fine) {
-		/* Figma: a tab's icon lights up from 50%; nothing appears behind it. */
 		.pill-btn:not(.active):hover img {
 			opacity: 1;
 		}

@@ -20,20 +20,17 @@
 	} from '../../../lib/services/killSwitch';
 
 	interface Props {
-		/** Opens the list of running programs. */
 		onAdd: () => void;
 	}
 	let { onAdd }: Props = $props();
 
 	let paths = $derived($killSwitch.apps.map((app) => app.path));
 	let locked = $derived(!runtime.isTauri || $killSwitchBusy);
-	// The filters for a non-empty list should be in Windows; say so when not.
 	let inactive = $derived(
 		$killSwitch.enabled &&
 			$killSwitch.active === false &&
 			$killSwitch.apps.some((app) => !app.missing),
 	);
-	// Filters with nothing on to keep them: settings that were lost or not saved.
 	let leftover = $derived(
 		(!$killSwitch.enabled || $killSwitch.apps.length === 0) &&
 			$killSwitch.active === true,
@@ -97,7 +94,6 @@
 		}
 	}
 
-	// Programs listed ones started; only shown while the switch is on.
 	let suggestions = $derived(
 		$killSwitch.enabled ? $killSwitch.suggestions : [],
 	);
@@ -198,7 +194,6 @@
 	<div class="settings-group">
 		{#each $killSwitch.apps as app (app.path)}
 			<div class="ks-app">
-				<!-- The same icon box as the program picker. -->
 				<span class="ks-icon">
 					{#if app.icon}
 						<img src={app.icon} alt="" class="ks-icon-img" />
@@ -325,7 +320,6 @@
 {:else if leftover && !$killSwitchBusy}
 	<SettingHint text={t('settings.killSwitchLeftover')} alert />
 	<div class="settings-group">
-		<!-- Saving the state as it is removes filters it does not need. -->
 		<SettingRow
 			label={t('settings.killSwitchClear')}
 			showChevron

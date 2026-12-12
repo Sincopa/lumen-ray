@@ -3,14 +3,10 @@
 	import chevronIcon from '../assets/icons/chevron-right.svg';
 
 	interface Props {
-		/** "Выбрать сервер": the prompt while empty, a small caption once chosen. */
 		label: string;
 		chosen: boolean;
-		/** 32px round flag or badge in front of a chosen value. */
 		media?: Snippet;
-		/** The chosen value, shown under the caption. */
 		children?: Snippet;
-		/** sm: a 12px value (process count), md: a 14px value next to the media. */
 		size?: 'sm' | 'md';
 		ariaLabel?: string;
 		onclick: () => void;
@@ -29,8 +25,6 @@
 	const withMedia = $derived(chosen && !!media);
 </script>
 
-<!-- Figma Component 58 selector: the prompt shrinks into a caption above the
-     chosen value, 300 ms ease-out like the prototype's Smart Animate. -->
 <button
 	type="button"
 	class="picker-field {size}"

@@ -1,5 +1,3 @@
-//! A name the direct resolver cannot answer is asked again through the VPN.
-
 use crate::{storage::repository::Repository, subscription::uri, xray::config};
 use serde_json::{json, Value};
 

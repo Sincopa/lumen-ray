@@ -126,8 +126,6 @@ pub async fn check(current: &str) -> Result<Option<CoreUpdate>> {
         None => Ok(None),
     }
 }
-/// The newest published release above `current`. Drafts and pre-releases are
-/// test builds and never offered, since the check also runs on every launch.
 fn newest_release<'a>(releases: &'a [Release], current: &str) -> Result<Option<&'a str>> {
     let current = version_parts(current)?;
     Ok(releases
@@ -139,16 +137,12 @@ fn newest_release<'a>(releases: &'a [Release], current: &str) -> Result<Option<&
         .max_by(|a, b| a.0.cmp(&b.0))
         .map(|(_, v)| v))
 }
-/// Whether `candidate` is a later Xray version than `than`. Unreadable
-/// versions are never later.
 pub fn newer(candidate: &str, than: &str) -> bool {
     match (version_parts(candidate), version_parts(than)) {
         (Ok(candidate), Ok(than)) => candidate > than,
         _ => false,
     }
 }
-/// Metadata is fetched from the fixed official HTTPS origin on every activation.
-/// Elevated helpers never trust a writable local checksum manifest.
 pub async fn prepare(version: &str, directory: &Path) -> Result<PathBuf> {
     let update = metadata(version).await?;
     let archive_name = archive_name()?;
@@ -202,7 +196,6 @@ pub async fn prepare(version: &str, directory: &Path) -> Result<PathBuf> {
     {
         return Err(error());
     }
-    // Ensure staging has wintun.dll (official Xray core zip releases do not bundle it)
     let staging_wintun = staging.path().join("wintun.dll");
     if cfg!(windows) && !staging_wintun.is_file() {
         let base_wintun = directory
@@ -219,7 +212,6 @@ pub async fn prepare(version: &str, directory: &Path) -> Result<PathBuf> {
     if cfg!(windows) && !staging.path().join("wintun.dll").is_file() {
         return Err(error());
     }
-    // Use one committed geo generation, never a mixture of files from the core archive.
     if let Some(data) = directory.parent() {
         if crate::xray::geo::metadata_path(data).exists() {
             let assets = crate::xray::geo::active_dir(data)?;
@@ -235,7 +227,6 @@ pub async fn prepare(version: &str, directory: &Path) -> Result<PathBuf> {
     )
     .await?;
     if destination.exists() {
-        // Reuse only byte-identical files; never overwrite an executable that may be running.
         let expected = std::fs::read(staging.path().join(XRAY_BINARY)).map_err(|_| error())?;
         if std::fs::read(destination.join(XRAY_BINARY)).map_err(|_| error())? != expected {
             return Err(error());
@@ -333,7 +324,6 @@ mod tests {
         assert!(executable.is_file());
         activate(directory.path(), version).unwrap();
         assert_eq!(current(directory.path()), version);
-        // A modified local executable must never be trusted just because metadata is cached.
         std::fs::write(&executable, b"tampered").unwrap();
         assert!(prepare(version, directory.path()).await.is_err());
     }
@@ -385,7 +375,6 @@ mod tests {
         );
         assert_eq!(newest_release(&releases, "26.10.10").unwrap(), None);
         assert!(newest_release(&releases, "bad").is_err());
-        // GitHub's JSON without the flags still parses.
         let parsed: Release = serde_json::from_str(r#"{"tag_name":"v1.2.3","assets":[]}"#).unwrap();
         assert!(!parsed.prerelease && !parsed.draft);
     }

@@ -1,21 +1,14 @@
 import type { Rule } from '../../lib/services/catalog';
 
-/**
- * A provider can ship dozens of plain domain or address rules (one per site of a
- * list). Provider domains fold by subscription, target and kind. Shared
- * categories collect geo, application and automatic rules across routes.
- */
 export const MIN_GROUP_SIZE = 3;
 
 const SUBSCRIPTION_PRESET = 'subscription:';
-/** `presetId` of rules that automatic routing added (services::auto_routing). */
 export const AUTO_PRESET = 'auto';
 
 export type RuleGroupKind =
 	'sites' | 'addresses' | 'auto' | 'geo' | 'applications';
 
 export interface RuleGroup {
-	/** Stable across subscription refreshes, so an opened group stays open. */
 	key: string;
 	kind: RuleGroupKind;
 	subscriptionId: string;
@@ -26,7 +19,6 @@ export interface RuleGroup {
 export type RuleListItem =
 	{ type: 'rule'; rule: Rule } | { type: 'group'; group: RuleGroup };
 
-/** IPv4 or IPv6 address, optionally with a /prefix. */
 export function isAddressRule(name: string): boolean {
 	const [address, prefix, extra] = name.trim().split('/');
 	if (
@@ -68,7 +60,7 @@ function groupOf(rule: Rule): Omit<RuleGroup, 'rules'> | null {
 	};
 }
 
-/** Rows for the rules list: a group takes the place of its first rule. */
+/** @desc Keep each group at the position of its first rule in the ordered list. */
 export function groupRules(rules: readonly Rule[]): RuleListItem[] {
 	const groups = new Map<string, RuleGroup>();
 	for (const rule of rules) {
@@ -98,7 +90,6 @@ export function groupRules(rules: readonly Rule[]): RuleListItem[] {
 	return items;
 }
 
-/** The row control of a group acts for every rule in it. */
 export function groupEnabled(group: RuleGroup): boolean {
 	return group.rules.every((rule) => rule.enabled);
 }

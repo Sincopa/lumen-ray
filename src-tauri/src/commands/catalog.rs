@@ -50,8 +50,6 @@ pub async fn mutate_catalog(
 ) -> Result<Value> {
     apply_mutation(state.inner(), &app, mutation).await
 }
-/// Persist a catalog change and apply it to the running connection. Shared by the
-/// window and the tray so both take the same live-update and rollback path.
 pub async fn apply_mutation(
     state: &Arc<AppState>,
     app: &tauri::AppHandle,
@@ -69,9 +67,6 @@ pub async fn apply_mutation(
             | service::Mutation::ApplyPreset { .. }
             | service::Mutation::RemovePreset { .. }
     );
-    // Removing a subscription while connected also drops its rules and the
-    // rules that pointed at its servers. The tunnel on another subscription
-    // takes them live; one on the removed subscription is disconnected below.
     let removing = matches!(mutation, service::Mutation::RemoveSubscription { .. });
     let previous = if reconnect || removing {
         Some(state.repository.read().await.clone())
@@ -117,7 +112,6 @@ pub async fn apply_mutation(
                         });
                         return Ok(value);
                     }
-                    // The core is down or the tunnel mode changed. Reconnect.
                 }
                 Ok(crate::engine::LiveRoutingStatus::KeepTunnel) => {
                     log::warn!("Routing change kept the running tunnel");
@@ -242,8 +236,6 @@ pub async fn refresh_subscription(
                 .clone(),
         )
     };
-    // Download without the maintenance transaction: a user connection must not
-    // wait for a slow subscription server.
     let prepared = service::prepare_import(&state, input, Some(name), Some(id)).await?;
     let _transaction = state.updates.lock().await;
     let generation = state
@@ -345,7 +337,6 @@ pub async fn get_processes() -> Result<Vec<crate::platform::processes::ProcessIt
         .await
         .map_err(|_| BackendError::new("PROCESS_FAILED", "Could not enumerate processes"))?
 }
-/// Android rules name apps by package; Lumen lists launchable apps instead of processes.
 #[cfg(target_os = "android")]
 #[tauri::command]
 pub async fn get_processes() -> Result<Vec<crate::platform::android::AppItem>> {

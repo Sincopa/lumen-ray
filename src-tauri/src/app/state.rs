@@ -61,9 +61,6 @@ impl AppState {
                 log::warn!("Could not save the migrated routing rules: {}", error.code);
             }
         }
-        // Automatic reconnection is now on by default. Existing data had it off
-        // only because that was the old default, which left a dropped tunnel
-        // disconnected for good. Apply once; a later opt-out is kept.
         let reconnect_marker = data.join("data").join("auto-reconnect-default");
         if !reconnect_marker.exists() {
             let saved = if repository.settings.auto_reconnect {
@@ -81,8 +78,6 @@ impl AppState {
                 }
             }
         }
-        // macOS has no TUN helper yet and the UI cannot select it, so a saved TUN
-        // mode would fail every connect.
         #[cfg(target_os = "macos")]
         if repository.settings.network_mode == "tun" {
             repository.settings.network_mode = "proxy".into();
@@ -90,7 +85,6 @@ impl AppState {
                 log::warn!("Could not save the system proxy mode: {}", error.code);
             }
         }
-        // Android always tunnels through VpnService; the system proxy mode does not exist.
         #[cfg(target_os = "android")]
         if repository.settings.network_mode != "tun" {
             repository.settings.network_mode = "tun".into();
@@ -98,8 +92,6 @@ impl AppState {
                 log::warn!("Could not save the Android tunnel mode: {}", error.code);
             }
         }
-        // Restore proxies while an orphaned core still serves them. On failure keep
-        // the core running so Reset network settings stays reachable.
         #[cfg(target_os = "macos")]
         match crate::platform::proxy::SystemProxy::recover(&data) {
             Ok(()) => crate::platform::process::recover(&data),

@@ -19,7 +19,6 @@
 	}: Props = $props();
 </script>
 
-<!-- Notice pill under the header. -->
 <div class="home-notice" class:has-action={!!actionLabel} role="status">
 	<span class="notice-icon" aria-hidden="true">
 		{#if icon === 'update'}

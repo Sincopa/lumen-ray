@@ -1,6 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The Lumen star from the app icon, as a status bar silhouette. The path is in
-     the icon's 250-unit artboard; the group centres it in a 200-unit square. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"

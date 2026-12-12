@@ -56,7 +56,6 @@ if ($Mode -eq 'Import') {
             -not (Test-Path -LiteralPath "Cert:\$location\$store\$env:LUMEN_SIGNING_THUMBPRINT")
         })
         @{ thumbprint = $env:LUMEN_SIGNING_THUMBPRINT; createdStores = $createdStores } | ConvertTo-Json | Set-Content -LiteralPath $statePath -Encoding UTF8
-        # Omit -Exportable: the imported runner key cannot be exported again.
         Write-Host 'Importing the private key into CurrentUser/My.'
         Import-PfxCertificate -FilePath $pfxPath -Password $password -CertStoreLocation Cert:\CurrentUser\My | Out-Null
         Write-Host "Initializing $trustScope certificate trust and SignTool."

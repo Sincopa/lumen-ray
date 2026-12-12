@@ -22,7 +22,6 @@
 	const catalogStore = catalog.state;
 	const pingingServers = catalog.pinging;
 
-	// Figma "альтернативная сетка": the tab can show servers as a two-column grid.
 	const layoutKey = 'lumen.serversLayout';
 	function loadGrid(): boolean {
 		try {
@@ -77,8 +76,6 @@
 		const before = new Map(
 			cards.map((card) => [card, card.getBoundingClientRect()]),
 		);
-		// Capture the currently displayed boxes before cancelling a prior morph.
-		// A quick reversal continues from those boxes instead of jumping to its end.
 		for (const animation of layoutAnimations) animation.cancel();
 		layoutAnimations.clear();
 		const anchor = cards.find((card) => before.get(card)!.bottom > bounds.top);
@@ -87,11 +84,10 @@
 		try {
 			localStorage.setItem(layoutKey, grid ? 'grid' : 'list');
 		} catch {
-			/* Session only. */
+			// Keep the layout for this session when storage is unavailable.
 		}
 		await tick();
 		if (revision !== layoutRevision || !listElement.isConnected) return;
-		// Keep the first visible server in place, including the partly clipped row.
 		if (anchor)
 			listElement.scrollTop +=
 				anchor.getBoundingClientRect().top - bounds.top - anchorOffset;
@@ -104,7 +100,6 @@
 				(to.bottom < bounds.top || to.top > bounds.bottom)
 			)
 				continue;
-			// Local transforms stay inside the scroller's clipping and stacking context.
 			const animation = card.animate(
 				[
 					{
@@ -131,7 +126,6 @@
 		selectedId?: string;
 		disabled?: boolean;
 		compact?: boolean;
-		/** The compact picker's search; its bar owns the field. */
 		query?: string;
 		onManageSubscription?: () => void;
 		onSelect?: (server: {
@@ -204,7 +198,6 @@
 		}
 	}
 
-	// The tab shows the shared header; the compact picker keeps its own search.
 	const headerOwner = {};
 	$effect(() => {
 		if (compact) return;
@@ -280,7 +273,6 @@
 		bind:this={listElement}
 	>
 		{#if compact}
-			<!-- Special Option 1: Active Subscription (Current selected server in this subscription) -->
 			<button
 				class="server-row special-row"
 				class:active-server={selectedId === 'subscription' ||
@@ -311,7 +303,6 @@
 				</span>
 			</button>
 
-			<!-- Special Option 2: Direct (Bypass VPN) -->
 			<button
 				class="server-row special-row"
 				class:active-server={selectedId === 'direct'}
@@ -335,7 +326,6 @@
 				</span>
 			</button>
 
-			<!-- Special Option 3: Block (Blackhole) -->
 			<button
 				class="server-row special-row"
 				class:active-server={selectedId === 'block'}
@@ -412,7 +402,6 @@
 		min-height: 0;
 		position: relative;
 	}
-	/* The tab shows the shared header, which floats over the top. */
 	.servers-view:not(.compact) {
 		padding-top: var(--tab-header-space);
 	}
@@ -462,8 +451,6 @@
 	.server-row:hover {
 		background-color: var(--design-panel);
 	}
-	/* The current server: 2% white under a 5% green tint, flattened into one
-	   colour so the highlight can fade between rows. */
 	.server-row.active-server {
 		background-color: rgb(112 243 100 / 0.07);
 	}
@@ -513,7 +500,6 @@
 		gap: 6px;
 	}
 
-	/* Two columns of 18px cards: flag and name on top, the ping at the bottom. */
 	.servers-list.grid {
 		display: grid;
 		grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -543,7 +529,6 @@
 		width: 100%;
 	}
 	.grid .server-text {
-		/* Full line boxes preserve descenders around Figma's 24px cap geometry. */
 		height: 28px;
 		gap: 4px;
 	}

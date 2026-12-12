@@ -1,4 +1,3 @@
-//! Elevated core staging must not be writable by the unelevated desktop user.
 use crate::domain::errors::{BackendError, Result};
 use std::{
     os::windows::ffi::OsStrExt,
@@ -30,8 +29,6 @@ impl Directory {
             let path = PathBuf::from(String::from_utf16_lossy(&windows[..length]))
                 .join("Temp")
                 .join(format!("LumenTunnel-{}", uuid::Uuid::new_v4()));
-            // Protected ACL; OWNER RIGHTS prevents user-owned descendants from implicitly
-            // granting WRITE_DAC to a medium-integrity token. Administrators retain full access.
             let acl: Vec<u16> = "O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;RC;;;OW)"
                 .encode_utf16()
                 .chain(Some(0))

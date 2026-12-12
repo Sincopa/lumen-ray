@@ -1,5 +1,3 @@
-//! Per-service proxies via networksetup, whose entitlement lets admins write them without
-//! an auth prompt. Arguments go to the process directly, never through a shell.
 use crate::domain::errors::{BackendError, Result};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -7,8 +5,6 @@ use std::{
     path::{Path, PathBuf},
 };
 const NETWORKSETUP: &str = "/usr/sbin/networksetup";
-// As on Windows, private addresses go to Xray, whose routing applies LAN bypass and rules.
-// mDNS names cannot resolve remotely.
 const BYPASS: [&str; 4] = ["localhost", "127.0.0.1", "::1", "*.local"];
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 struct Proxy {
@@ -87,7 +83,6 @@ fn parse_bypass(text: &str) -> Vec<String> {
         .map(str::to_owned)
         .collect()
 }
-/// Enabled services only; a leading `*` marks a disabled one.
 fn parse_services(text: &str) -> Vec<String> {
     text.lines()
         .filter(|line| {
@@ -110,7 +105,6 @@ fn capture_service(run: Run, name: &str) -> Option<Service> {
         bypass: parse_bypass(&run(&["-getproxybypassdomains", name])?),
     })
 }
-/// Read in parallel since each call takes tens of ms. `None` means unreadable proxies.
 fn capture(run: Run) -> Result<BTreeMap<String, Option<Service>>> {
     let names = parse_services(&run(&["-listallnetworkservices"]).ok_or_else(error)?);
     let services: Vec<_> = std::thread::scope(|scope| {
@@ -132,7 +126,6 @@ fn install(previous: &Service, port: u16) -> Service {
         port,
         authenticated: false,
     };
-    // A PAC file, WPAD or SOCKS would take precedence over Lumen for some traffic.
     Service {
         web: local.clone(),
         secure: local,
@@ -148,7 +141,6 @@ fn install(previous: &Service, port: u16) -> Service {
         bypass: BYPASS.iter().map(|s| s.to_string()).collect(),
     }
 }
-/// A value the user changed while connected is theirs; only ours is reverted.
 fn restored(previous: &Service, installed: &Service, current: &Service) -> Service {
     fn pick<T: PartialEq + Clone>(previous: &T, installed: &T, current: &T) -> T {
         if current == installed {
@@ -171,7 +163,6 @@ fn restored(previous: &Service, installed: &Service, current: &Service) -> Servi
         bypass: pick(&previous.bypass, &installed.bypass, &current.bypass),
     }
 }
-/// Writes only the settings that differ between `from` and `to`.
 fn apply(run: Run, name: &str, from: &Service, to: &Service) -> Result<()> {
     let call = |args: &[&str]| run(args).map(|_| ()).ok_or_else(error);
     let state = |on: bool| if on { "on" } else { "off" };
@@ -191,7 +182,6 @@ fn apply(run: Run, name: &str, from: &Service, to: &Service) -> Result<()> {
         ),
     ] {
         if (&from.server, from.port) != (&to.server, to.port) {
-            // Setting a server also enables it.
             call(&[set, name, &to.server, &to.port.to_string()])?;
             if !to.enabled {
                 call(&[toggle, name, "off"])?;
@@ -231,12 +221,10 @@ impl SystemProxy {
         if journal.exists() {
             Self::recover_with(directory, run)?;
         }
-        // Unreadable services are left alone; `extend` retries them on network change.
         let previous = readable(capture(run)?);
         if previous.is_empty() {
             return Err(error());
         }
-        // networksetup cannot restore a proxy password it never returned.
         if previous.values().any(authenticated) {
             return Err(BackendError::new(
                 "PROXY_FAILED",
@@ -268,12 +256,10 @@ impl SystemProxy {
     pub fn port(&self) -> u16 {
         self.port
     }
-    /// Installs on services added while connected; the journal is written first.
     pub fn extend(&self) -> Result<()> {
         self.extend_with(&networksetup)
     }
     fn extend_with(&self, run: Run) -> Result<()> {
-        // Already restored by a network settings reset.
         if !self.journal.exists() {
             return Ok(());
         }
@@ -299,7 +285,6 @@ impl SystemProxy {
         }
         Ok(())
     }
-    /// Write-ahead journal is protected because existing PAC URLs may contain credentials.
     fn write(&self, journal: &Journal) -> Result<()> {
         use crate::storage::secure::{OsSecretStore, SecretStore};
         let data = serde_json::to_vec(journal).map_err(|_| error())?;
@@ -317,12 +302,10 @@ impl SystemProxy {
         self.restore_with(&networksetup)
     }
     fn restore_with(&self, run: Run) -> Result<()> {
-        // Already restored by a network settings reset.
         if !self.journal.exists() {
             return Ok(());
         }
         let journal = self.read()?;
-        // Services removed meanwhile are skipped; ones added meanwhile never had our values.
         let current = capture(run)?;
         let mut result = Ok(());
         for (name, installed) in &journal.installed {
@@ -337,7 +320,6 @@ impl SystemProxy {
                 result = Err(e);
             }
         }
-        // Keep the journal so the next start retries what failed.
         result?;
         std::fs::remove_file(&self.journal).map_err(|_| error())?;
         Ok(())
@@ -353,8 +335,6 @@ impl SystemProxy {
         if !this.journal.exists() || this.read().is_ok() {
             return this.restore_with(run);
         }
-        // Lost Keychain key or damaged file: turn off proxies that exactly match Lumen's
-        // so nothing points at a dead listener, and set the journal aside.
         log::warn!("The macOS proxy journal is unreadable; turning off Lumen's proxies");
         let mut result = Ok(());
         for (name, current) in capture(run)? {

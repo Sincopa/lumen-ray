@@ -61,8 +61,6 @@ export class ServiceError extends Error {
 	}
 }
 
-// Every native code gets its own message: a shared "operation unavailable"
-// text hides the reason a connection failed.
 const NATIVE_CODES: Record<string, ErrorCode> = {
 	ROUTING_CONFLICT: 'routingConflict',
 	INVALID_SERVER: 'invalidServer',

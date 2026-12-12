@@ -24,7 +24,6 @@
 	};
 </script>
 
-<!-- Figma "Выберите категорию": a row per kind; a tap opens its form. -->
 <div class="type-step">
 	<h2 class="screen-title">
 		<span class="title-lead">{t('rules.pickTitleLead')}</span>

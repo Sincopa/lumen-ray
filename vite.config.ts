@@ -2,10 +2,8 @@ import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig } from 'vite';
 import packageJson from './package.json' with { type: 'json' };
 
-// `tauri android dev --host` sets TAURI_DEV_HOST so a phone can reach the server.
 const devHost = process.env.TAURI_DEV_HOST;
 
-// https://vite.dev/config/
 export default defineConfig({
 	plugins: [svelte()],
 	define: {
@@ -16,7 +14,6 @@ export default defineConfig({
 		port: 5173,
 		strictPort: true,
 		hmr: devHost ? { protocol: 'ws', host: devHost, port: 5174 } : undefined,
-		// Rust and Gradle outputs change and lock files during native builds.
 		watch: { ignored: ['**/src-tauri/**', '**/android/**', '**/release/**'] },
 	},
 	build: {

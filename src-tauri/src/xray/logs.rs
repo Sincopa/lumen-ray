@@ -1,5 +1,3 @@
-//! Core output is untrusted and can contain credentials and browsing destinations.
-//! Persist only fixed diagnostic categories, never the original line or its fragments.
 use tokio::io::{AsyncRead, AsyncReadExt};
 
 fn contains_ignore_ascii_case(haystack: &[u8], needle: &[u8]) -> bool {
@@ -13,8 +11,6 @@ fn contains_ignore_ascii_case(haystack: &[u8], needle: &[u8]) -> bool {
 
 pub fn category(line: &[u8]) -> Option<&'static str> {
     let has = |needle: &[u8]| contains_ignore_ascii_case(line, needle);
-    // Info and debug lines describe single connections of the computer, and
-    // access lines name destinations: neither is a fault of the core.
     if has(b"[info]")
         || has(b"[debug]")
         || (has(b" from ") && (has(b" accepted ") || has(b" rejected ")))
@@ -79,7 +75,6 @@ async fn drain(
 ) {
     let mut buffer = [0u8; 4096];
     let mut line = Vec::with_capacity(4096);
-    // Subtracting from `Instant::now()` can panic on Windows right after boot.
     let mut last: Option<std::time::Instant> = None;
     loop {
         let count = match output.read(&mut buffer).await {
@@ -122,9 +117,6 @@ mod tests {
         assert_eq!(super::category(b"uuid-private-key"), None);
     }
 
-    /// Automatic routing raises the log level to `info`, where every dropped
-    /// connection of the computer mentions a timeout or a refusal. Those are not
-    /// core faults.
     #[test]
     fn connection_details_are_not_core_diagnostics() {
         for line in [

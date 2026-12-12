@@ -1,12 +1,4 @@
 #!/usr/bin/env node
-// Writes the updater manifest (latest.json) from the signed assets on a
-// release, once every platform has uploaded. The Windows and macOS builds run
-// at the same time, so they no longer merge it into the draft one by one.
-//
-//   node src-tauri/build/updater-manifest.mjs v0.2.15           print it
-//   node src-tauri/build/updater-manifest.mjs v0.2.15 --apply   upload it to the release
-//
-// Needs an authenticated `gh`. GH_REPO / GITHUB_REPOSITORY pick the repo in CI.
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -27,16 +19,9 @@ const repo =
 	process.env.GITHUB_REPOSITORY ||
 	JSON.parse(gh('repo', 'view', '--json', 'nameWithOwner')).nameWithOwner;
 
-// `gh release view` also sees drafts, which the REST tag lookup does not.
 const { assets } = JSON.parse(gh('release', 'view', tag, '--repo', repo, '--json', 'assets'));
 const byName = new Map(assets.map((asset) => [asset.name, asset]));
 
-// The updater downloads the tag's public file URL. It works once the release
-// is published, which is also when releases/latest starts serving this
-// manifest. The API asset URL it used before counts against GitHub's 60
-// unauthenticated API requests an hour per address, which users behind a
-// shared VPN exit run out of. The signature is the .sig file's text.
-// Releases up to v0.2.18 had the version in the file name.
 function entry(name, legacy) {
 	const file = byName.has(name) ? name : legacy;
 	if (!byName.has(file)) throw new Error(`${tag} has no ${name}`);
@@ -52,8 +37,6 @@ const manifest = {
 	version,
 	notes: '',
 	pub_date: new Date().toISOString(),
-	// Same keys tauri-action wrote: the NSIS installer serves both Windows
-	// entries, and the universal app every macOS architecture.
 	platforms: {
 		'windows-x86_64': windows,
 		'windows-x86_64-nsis': windows,

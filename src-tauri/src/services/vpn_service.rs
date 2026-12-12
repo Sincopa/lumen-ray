@@ -49,13 +49,6 @@ pub async fn publish(state: &AppState, app: &tauri::AppHandle, snapshot: Snapsho
     }
     crate::app::tray::update_tray_menu(app, state);
 }
-/// A user connection waits for a short catalog or settings transaction (a rule
-/// toggle, a subscription being applied) instead of failing with BUSY.
-///
-/// The ticket is taken before waiting: a connection still in progress holds this
-/// transaction until it gives up, and it only stops early once it sees that a
-/// newer request superseded it. A request that is itself superseded while it
-/// waits (the user picked yet another server) leaves the queue at once.
 async fn maintenance(state: &AppState, ticket: u64) -> Result<tokio::sync::MutexGuard<'_, ()>> {
     let mut shutdown = state.shutdown.subscribe();
     tokio::select! {
@@ -94,7 +87,6 @@ pub async fn connect_if_current(
 }
 
 pub async fn prewarm(state: &Arc<AppState>) {
-    // Preparation is optional. Do not queue it ahead of a user operation.
     let generation = state.connection_generation.load(Ordering::Acquire);
     let Ok(_operation) = state.connection_operation.try_acquire() else {
         return;
@@ -192,9 +184,6 @@ async fn connect_with_selection(
     )
     .await;
     let candidates = if best {
-        // Isolated probe cores can take seconds and can compete with the TUN
-        // helper for Windows ports and CPU. Use cached quality and try the
-        // selected server first when there is no fresh measurement.
         let mut candidates = connection_candidates(state, &id).await;
         candidates.truncate(3);
         candidates
@@ -234,8 +223,6 @@ async fn connect_with_selection(
             );
             result = connect_session(state, app, candidate.clone(), &mut session, generation).await;
         }
-        // The local adapter failed, not the server: every other candidate would
-        // wait for the same adapter again.
         if result.as_ref().err().is_some_and(local_tunnel_failure) {
             break;
         }
@@ -408,8 +395,6 @@ async fn connect_session_with_repository(
         "Local startup completed {} ms",
         session_at.elapsed().as_millis()
     );
-    // The new path is already carrying traffic. Show connected, then verify.
-    // A failed check still restores the previous session or tears this one down.
     let connected_at = super::catalog_service::now();
     let connected = |ip: String| Snapshot {
         status: "connected".into(),
@@ -458,7 +443,6 @@ async fn connect_session_with_repository(
     match result {
         Ok(()) => {
             session.generation = generation;
-            // Discord voice reaches Lumen only through the TUN adapter.
             if is_tun {
                 super::discord_voice::schedule(state.clone(), id.clone(), proxy_port, generation);
             }
@@ -528,12 +512,7 @@ fn protocol_name(repo: &crate::storage::repository::Repository, id: &str) -> Res
         crate::domain::node::Protocol::Wireguard => "WireGuard",
     })
 }
-/// Tear down a failed or cancelled attempt. An unreachable server says nothing
-/// about the local tunnel, so a healthy prepared TUN helper is kept and the next
-/// attempt needs neither a new elevated helper nor a new Wintun adapter.
 pub(super) async fn release_to_standby(session: &mut Session) -> Result<()> {
-    // The stopped listener must not stay the Windows proxy: browsers would lose
-    // every site until the user disconnected by hand.
     #[cfg(any(windows, target_os = "macos"))]
     if let Some(proxy) = session.system_proxy.as_ref() {
         proxy.restore()?;
@@ -550,8 +529,6 @@ pub(super) async fn release_to_standby(session: &mut Session) -> Result<()> {
     Ok(())
 }
 async fn release(session: &mut Session, cause: &BackendError) -> Result<()> {
-    // A live tunnel helper is kept. Stopping it would ask for administrator
-    // permission again and can drop the default route after the reader is gone.
     #[cfg(windows)]
     if tun_helper_alive(session) {
         return backend().disconnect(&mut session.backend, true).await;
@@ -575,8 +552,6 @@ fn tun_helper_alive(session: &Session) -> bool {
             .as_ref()
             .is_some_and(|helper| !helper.exited() && helper.is_standby())
 }
-/// A failure of the Windows tunnel adapter itself. It says nothing about the
-/// server, so trying the next candidate would only repeat it.
 fn local_tunnel_failure(error: &BackendError) -> bool {
     matches!(
         error.code,
@@ -591,7 +566,6 @@ pub async fn public_ip(proxy_port: u16) -> Result<String> {
     super::health::resolve_ip(proxy_port).await
 }
 pub async fn stop(session: &mut Session) -> Result<()> {
-    // Keep the listener alive if restoring proxy ownership fails.
     #[cfg(any(windows, target_os = "macos"))]
     if let Some(proxy) = session.system_proxy.as_ref() {
         proxy.restore()?;
@@ -627,8 +601,6 @@ async fn generation_changed(
     expected: u64,
 ) {
     loop {
-        // Register before reading the counter, so a change between the read and
-        // the await cannot be lost. There is no polling delay on user actions.
         let notified = changed.notified();
         tokio::pin!(notified);
         notified.as_mut().enable();
@@ -705,12 +677,7 @@ async fn disconnect_session(
     publish(state, app, Snapshot::default()).await;
     Ok(())
 }
-/// Connection at application start. Windows starts login items before Wi-Fi or
-/// DHCP are up; a single attempt then failed verification and the tunnel stayed
-/// down until the user restarted the app. Wait for a network, then retry.
 pub async fn auto_connect(state: &Arc<AppState>, app: &tauri::AppHandle, id: String) {
-    // Login may be waiting for DHCP when the user explicitly disconnects.
-    // Keep that cancellation, including during the very first startup wait.
     let mut generation = state.connection_generation.load(Ordering::Acquire);
     #[cfg(any(windows, target_os = "macos"))]
     {
@@ -729,15 +696,10 @@ pub async fn auto_connect(state: &Arc<AppState>, app: &tauri::AppHandle, id: Str
         }
         if waited {
             log::info!("Automatic connection waited for the network");
-            // Start the local core now; its readiness and path checks already
-            // wait for usable networking. A fixed extra delay only slowed login.
         }
     }
     let mut delay = 3u64;
     for attempt in 1..=6 {
-        // A pick made while disconnected changes no connection generation, so it
-        // is checked here: the retry used to reconnect the server chosen before
-        // and saved it as the selection again, over the user's new choice.
         if *state.shutdown.borrow()
             || state.connection_generation.load(Ordering::Acquire) != generation
             || picked_elsewhere(state, &id).await
@@ -769,7 +731,6 @@ pub async fn auto_connect(state: &Arc<AppState>, app: &tauri::AppHandle, id: Str
         if !super::health::retryable(error.code) && error.code != "ROUTING_CONFLICT" {
             return;
         }
-        // Stop as soon as the user connects, disconnects or picks another server.
         if state.connection_generation.load(Ordering::Acquire) != generation {
             return;
         }
@@ -787,9 +748,6 @@ pub async fn auto_connect(state: &Arc<AppState>, app: &tauri::AppHandle, id: Str
         delay = (delay * 2).min(30);
     }
 }
-/// Whether the saved selection is no longer `id`. Retries in the background
-/// (start-up connection, recovery) serve the server the user chose; a server
-/// picked since then must not be overwritten by a retry of the old one.
 async fn picked_elsewhere(state: &AppState, id: &str) -> bool {
     state.repository.read().await.selected_server_id.as_deref() != Some(id)
 }
@@ -798,10 +756,9 @@ pub(super) fn schedule_recovery(state: Arc<AppState>, app: tauri::AppHandle, ser
         return;
     }
     tauri::async_runtime::spawn(async move {
-        // The first recovery starts after jitter only; later failures back off.
         let mut delay = 0u64;
-        let mut generation = state.connection_generation.load(Ordering::Acquire);
-        for _ in 0..5 {
+        let first = state.connection_generation.load(Ordering::Acquire);
+        for generation in (first..).take(5) {
             if *state.shutdown.borrow()
                 || state.connection_generation.load(Ordering::Acquire) != generation
                 || state.desired_server.read().await.as_deref() != Some(&server_id)
@@ -825,15 +782,10 @@ pub(super) fn schedule_recovery(state: Arc<AppState>, app: tauri::AppHandle, ser
             if state.snapshot.read().await.status == "connected" {
                 break;
             }
-            // Same as in auto_connect: the user picked another server after the
-            // tunnel dropped. Recovering the old one would make it the selection.
             if picked_elsewhere(&state, &server_id).await {
                 log::info!("Automatic recovery stopped: another server was selected");
                 break;
             }
-            // A subscription refresh or a settings change holds this only briefly.
-            // Recovery used to give up for good when it met one, and the tunnel
-            // that had just dropped stayed down without a word.
             let transaction = tokio::select! {
                 guard = state.updates.lock() => Some(guard),
                 _ = shutdown.changed() => None,
@@ -864,7 +816,6 @@ pub(super) fn schedule_recovery(state: Arc<AppState>, app: tauri::AppHandle, ser
                 Err(error) if super::health::retryable(error.code) => {}
                 Err(_) => break,
             }
-            generation += 1;
             delay = (delay.max(1) * 2).min(60);
         }
         state.recovery_running.store(false, Ordering::Release);
@@ -875,193 +826,4 @@ pub fn monitor(state: Arc<AppState>, app: tauri::AppHandle) {
 }
 
 #[cfg(test)]
-mod generation_tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn cancellation_wakes_waiters_without_a_polling_interval() {
-        let counter = std::sync::atomic::AtomicU64::new(1);
-        let changed = tokio::sync::Notify::new();
-        let waiting = generation_changed(&counter, &changed, 1);
-        tokio::pin!(waiting);
-        tokio::select! {
-            biased;
-            _ = &mut waiting => panic!("the current generation must keep waiting"),
-            _ = tokio::task::yield_now() => {},
-        }
-        counter.store(2, Ordering::Release);
-        changed.notify_waiters();
-        tokio::time::timeout(Duration::from_secs(1), waiting)
-            .await
-            .unwrap();
-    }
-
-    #[tokio::test]
-    async fn cancellation_before_registration_is_not_lost() {
-        let counter = std::sync::atomic::AtomicU64::new(2);
-        let changed = tokio::sync::Notify::new();
-        changed.notify_waiters();
-        tokio::time::timeout(
-            Duration::from_secs(1),
-            generation_changed(&counter, &changed, 1),
-        )
-        .await
-        .unwrap();
-    }
-
-    #[cfg(windows)]
-    #[tokio::test]
-    async fn best_candidates_keep_fresh_quality_order_and_default_to_selected() {
-        let directory = tempfile::tempdir().unwrap();
-        let runtime = crate::runtime::RuntimePaths::new(
-            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("runtime"),
-        );
-        let state = AppState::open(directory.path().into(), runtime).unwrap();
-        let selected = crate::subscription::uri::parse("socks5://a.example:1080", "sub").unwrap();
-        let faster = crate::subscription::uri::parse("socks5://b.example:1080", "sub").unwrap();
-        {
-            let mut repo = state.repository.write().await;
-            repo.nodes = vec![selected.clone(), faster.clone()];
-            repo.settings.server_selection = "best".into();
-        }
-        assert_eq!(
-            connection_candidates(&state, &selected.id).await[0],
-            selected.id
-        );
-        {
-            let mut quality = state.server_quality.write().await;
-            quality
-                .entry(selected.id.clone())
-                .or_default()
-                .record(Some(500));
-            quality
-                .entry(faster.id.clone())
-                .or_default()
-                .record(Some(20));
-        }
-        assert_eq!(
-            connection_candidates(&state, &selected.id).await[0],
-            faster.id
-        );
-    }
-
-    #[cfg(windows)]
-    #[tokio::test]
-    async fn a_pick_made_while_disconnected_stops_background_retries() {
-        let directory = tempfile::tempdir().unwrap();
-        let runtime = crate::runtime::RuntimePaths::new(
-            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("runtime"),
-        );
-        let state = AppState::open(directory.path().into(), runtime).unwrap();
-        let old = crate::subscription::uri::parse("socks5://a.example:1080", "first").unwrap();
-        let new = crate::subscription::uri::parse("socks5://b.example:1080", "second").unwrap();
-        {
-            let mut repo = state.repository.write().await;
-            repo.nodes = vec![old.clone(), new.clone()];
-            repo.selected_server_id = Some(old.id.clone());
-        }
-        // The start-up connection or a recovery still serves the selected server.
-        assert!(!picked_elsewhere(&state, &old.id).await);
-        // The user picks a server from another subscription between two retries:
-        // no connection generation changes, only the saved selection.
-        let generation = state.connection_generation.load(Ordering::Acquire);
-        super::super::catalog_service::mutate(
-            &state,
-            super::super::catalog_service::Mutation::SelectServer { id: new.id.clone() },
-        )
-        .await
-        .unwrap();
-        assert_eq!(
-            state.connection_generation.load(Ordering::Acquire),
-            generation
-        );
-        assert!(picked_elsewhere(&state, &old.id).await);
-        assert!(!picked_elsewhere(&state, &new.id).await);
-    }
-
-    #[cfg(windows)]
-    #[tokio::test]
-    async fn lead_members_are_saved_and_dropped_with_their_auto_server() {
-        let directory = tempfile::tempdir().unwrap();
-        let runtime = crate::runtime::RuntimePaths::new(
-            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("runtime"),
-        );
-        let state = AppState::open(directory.path().into(), runtime).unwrap();
-        let mut auto = crate::subscription::uri::parse("socks5://a.example:1080", "sub").unwrap();
-        auto.balancer = Some(crate::domain::node::BalancerOptions {
-            tag: "auto".into(),
-            selector: vec!["proxy".into()],
-            strategy: serde_json::json!({"type": "leastPing"}),
-            observatory: None,
-            burst_observatory: None,
-            outbounds: vec![
-                serde_json::json!({"tag": "proxy-1", "protocol": "socks"}),
-                serde_json::json!({"tag": "proxy-2", "protocol": "socks"}),
-            ],
-        });
-        let plain = crate::subscription::uri::parse("socks5://b.example:1080", "sub").unwrap();
-        state.repository.write().await.nodes = vec![auto.clone(), plain.clone()];
-        let catalog = super::super::catalog_service::set_balancer_lead;
-        catalog(&state, &auto.id, "proxy-2").await.unwrap();
-        // Unknown members and plain servers are ignored.
-        catalog(&state, &auto.id, "missing").await.unwrap();
-        catalog(&state, &plain.id, "proxy-1").await.unwrap();
-        let leads = state.repository.read().await.balancer_leads.clone();
-        assert_eq!(leads.len(), 1);
-        assert_eq!(leads[&auto.id], "proxy-2");
-        // Saved with the rest of the repository.
-        assert_eq!(state.store.load().unwrap().balancer_leads, leads);
-    }
-
-    #[test]
-    fn local_adapter_failures_stop_candidate_rotation() {
-        let local = |code, message| local_tunnel_failure(&BackendError::new(code, message));
-        assert!(local("CORE_START_FAILED", "Wintun adapter startup failed"));
-        assert!(local(
-            "CORE_START_FAILED",
-            "Windows tunnel route setup failed"
-        ));
-        assert!(local(
-            "TUN_ADAPTER_TIMEOUT",
-            "Windows did not make the tunnel adapter ready"
-        ));
-        // A server the core rejects is worth replacing with the next candidate.
-        assert!(!local(
-            "CORE_START_FAILED",
-            "Xray exited before the tunnel was ready"
-        ));
-        assert!(!local("SERVER_UNREACHABLE", "Server did not answer"));
-    }
-
-    #[test]
-    fn a_newer_request_supersedes_a_ticket_taken_before_waiting() {
-        let generation = std::sync::atomic::AtomicU64::new(0);
-        let first = begin_generation(&generation, None).unwrap();
-        let second = begin_generation(&generation, None).unwrap();
-        // The first pick was still queued behind the attempt in progress.
-        assert_eq!(
-            begin_generation(&generation, Some(first)).unwrap_err().code,
-            "CANCELLED"
-        );
-        assert_eq!(
-            begin_generation(&generation, Some(second)).unwrap(),
-            second + 1
-        );
-    }
-
-    #[test]
-    fn disconnect_cancels_pending_recovery_and_old_transaction_rollback() {
-        let generation = std::sync::atomic::AtomicU64::new(0);
-        let pending = begin_generation(&generation, None).unwrap();
-        generation.fetch_add(1, Ordering::AcqRel); // manual disconnect
-        assert_eq!(
-            begin_generation(&generation, Some(pending))
-                .unwrap_err()
-                .code,
-            "CANCELLED"
-        );
-        assert_eq!(generation.load(Ordering::Acquire), 2);
-        assert_eq!(begin_generation(&generation, None).unwrap(), 3);
-        assert!(begin_generation(&generation, Some(2)).is_err());
-    }
-}
+mod generation_tests;

@@ -3,7 +3,6 @@ export function isTopModal(node: HTMLElement) {
 	return dialogs[dialogs.length - 1] === node;
 }
 
-/** Keep keyboard traversal inside the foremost dialog, including its footer. */
 export function trapFocus(node: HTMLElement) {
 	function handleKeydown(event: KeyboardEvent) {
 		if (event.key !== 'Tab' || !isTopModal(node)) return;

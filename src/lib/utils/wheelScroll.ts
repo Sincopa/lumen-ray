@@ -1,17 +1,7 @@
-/**
- * Lumen's macOS window did not scroll its lists with the trackpad or a mouse
- * wheel, while the same page scrolls in WebKit elsewhere: the native scroll
- * path of WKWebView inside the Tauri window lost the gesture. On macOS the app
- * moves the list itself. A window-level wheel listener takes the gesture, finds
- * the nearest container under the pointer that can still move that way, and
- * scrolls it. Trackpad momentum arrives as further wheel events and keeps going.
- */
-
 const SCROLLS = /^(auto|scroll|overlay)$/;
 
 type Axis = 'x' | 'y';
 
-/** `el` scrolls on `axis` and has room left in the direction of `delta`. */
 export function canScroll(el: Element, axis: Axis, delta: number): boolean {
 	const style = getComputedStyle(el);
 	if (!SCROLLS.test(axis === 'y' ? style.overflowY : style.overflowX)) {
@@ -26,7 +16,6 @@ export function canScroll(el: Element, axis: Axis, delta: number): boolean {
 	return delta > 0 ? position < room - 0.5 : position > 0.5;
 }
 
-/** The innermost container from `start` outwards that can move by `delta`. */
 export function scrollerFor(
 	start: EventTarget | null,
 	axis: Axis,
@@ -48,10 +37,8 @@ function pixels(event: WheelEvent, delta: number) {
 	return delta;
 }
 
-/** Scrolls the containers under the pointer; returns the uninstaller. */
 export function installWheelScroll(): () => void {
 	const onWheel = (event: WheelEvent) => {
-		// Pinch zoom, and controls that handle the wheel themselves.
 		if (event.defaultPrevented || event.ctrlKey) return;
 		const dy = pixels(event, event.deltaY);
 		const dx = pixels(event, event.deltaX);
@@ -66,7 +53,6 @@ export function installWheelScroll(): () => void {
 			horizontal.scrollLeft += dx;
 			moved = true;
 		}
-		// Only a gesture Lumen carried out: the rest keeps its default.
 		if (moved) event.preventDefault();
 	};
 	window.addEventListener('wheel', onWheel, { passive: false });

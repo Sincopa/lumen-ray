@@ -1,4 +1,3 @@
-//! No Job Objects on macOS: each core leaves a record so the next launch can stop an orphan.
 use crate::domain::errors::{BackendError, Result};
 use std::{
     os::{fd::OwnedFd, unix::process::CommandExt},
@@ -20,7 +19,6 @@ pub struct CoreProcess {
 fn error() -> BackendError {
     BackendError::new("CORE_START_FAILED", "Could not launch managed Xray process")
 }
-/// Start time identifies a pid across reuse; a recycled pid never matches it.
 pub(crate) fn started(pid: i32) -> Option<(u64, u64)> {
     let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
     let size = std::mem::size_of_val(&info) as libc::c_int;
@@ -64,7 +62,6 @@ impl CoreProcess {
     pub async fn spawn(core: &Path, config: &[u8]) -> Result<Self> {
         let (output, writer) = std::io::pipe().map_err(|_| error())?;
         let mut command = std::process::Command::new(core);
-        // Each child gets one immutable geo snapshot; do not race through process-global env.
         command
             .args(["run", "-config", "stdin:"])
             .current_dir(core.parent().ok_or_else(error)?)
@@ -76,16 +73,13 @@ impl CoreProcess {
             .stdin(Stdio::piped())
             .stdout(writer.try_clone().map_err(|_| error())?)
             .stderr(writer)
-            // A terminal Ctrl-C or a signal to Lumen's group must not reach the core.
             .process_group(0);
         let mut child = command.spawn().map_err(|_| error())?;
-        // The parent's copies of the write end must close, or the log reader never sees EOF.
         drop(command);
         let pid = child.id() as i32;
         let input = child.stdin.take();
         let record = RECORDS.get().and_then(|directory| {
             let path = directory.join(format!("{pid}.core"));
-            // The kernel's path, not ours, so symlinks in the data dir still compare equal.
             std::fs::write(&path, record_text(started(pid)?, &executable(pid)?))
                 .ok()
                 .map(|()| path)
@@ -131,7 +125,6 @@ impl CoreProcess {
         if self.try_wait()?.is_some() {
             return Ok(());
         }
-        // Not reaped yet, so the pid and group cannot have been reused.
         if unsafe { libc::killpg(self.pid, libc::SIGTERM) } == 0 {
             if let Ok(exit) = tokio::time::timeout(Duration::from_millis(250), self.wait()).await {
                 let exit = exit?;
@@ -157,7 +150,6 @@ impl CoreProcess {
     }
 }
 impl Drop for CoreProcess {
-    // Matches JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: a dropped handle never leaves a core running.
     fn drop(&mut self) {
         if let Ok(child) = self.child.get_mut() {
             if matches!(child.try_wait(), Ok(None)) {
@@ -170,13 +162,10 @@ impl Drop for CoreProcess {
         self.forget();
     }
 }
-/// Stops cores orphaned by a crashed Lumen and enables records for new ones.
 pub fn recover(directory: &Path) {
     stop_recorded(directory);
     track(directory);
 }
-/// Records new cores without stopping old ones: a core that macOS proxies still
-/// point at is kept while they cannot be restored.
 pub fn track(directory: &Path) {
     let directory = directory.join("cores");
     if std::fs::create_dir_all(&directory).is_err() {
@@ -185,8 +174,6 @@ pub fn track(directory: &Path) {
     }
     let _ = RECORDS.set(directory);
 }
-/// Only a process that still has the recorded start time and executable is ours.
-/// Exit uses it too: a core held by an in-flight connect is never dropped.
 pub fn stop_recorded(directory: &Path) {
     let Ok(entries) = std::fs::read_dir(directory.join("cores")) else {
         return;
@@ -204,7 +191,6 @@ pub fn stop_recorded(directory: &Path) {
             .and_then(|text| parse_record(&text));
         if let (Some(pid), Some((start, core))) = (pid, record) {
             if started(pid) == Some(start) && executable(pid).as_deref() == Some(&*core) {
-                // The core leads its own group unless something replaced it.
                 let group = unsafe { libc::getpgid(pid) } == pid;
                 unsafe {
                     if group {

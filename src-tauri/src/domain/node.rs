@@ -16,7 +16,6 @@ pub enum Protocol {
     Http,
 }
 
-/// Credentials never cross IPC. Only the encrypted repository persists this model.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VpnNode {
@@ -35,17 +34,10 @@ pub struct VpnNode {
     pub wireguard: Option<WireguardOptions>,
     #[serde(default)]
     pub balancer: Option<BalancerOptions>,
-    /// The provider's own Xray outbound, run as is when it carries settings the
-    /// fields above do not model (finalmask, sockopt, xhttp `extra`, VLESS
-    /// encryption and whatever Xray adds next). The fields still describe the
-    /// server for the list, pings and rules. Absent for servers the fields model
-    /// fully, so their ids stay what they were.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outbound: Option<serde_json::Value>,
 }
 
-/// Temporary lookup for compiling many rules. Keep the same first-match and
-/// server-before-subscription precedence as the ordered repository scans.
 pub(crate) struct NodeIndex<'a> {
     ids: HashMap<&'a str, &'a VpnNode>,
     subscriptions: HashMap<&'a str, &'a VpnNode>,

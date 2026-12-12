@@ -133,10 +133,6 @@ fn clean_name(name: &str) -> String {
     }
     String::new()
 }
-/// The first flag in a server name: "🇩🇪 → 🇷🇺 Berlin" is a German server.
-/// Regional indicators pair up from the start of each run, so in "🇩🇪🇷🇺" the
-/// flags are DE and RU, never the "ER" that straddles them. A white flag or other
-/// symbols in front are skipped.
 pub(crate) fn country(name: &str) -> String {
     let letter = |c: char| char::from_u32(c as u32 - 0x1f1e6 + 'a' as u32);
     let mut pending: Option<char> = None;
@@ -313,9 +309,6 @@ pub async fn mutate(state: &AppState, mutation: Mutation) -> Result<Value> {
     *state.repository.write().await = next;
     Ok(result)
 }
-/// Record the route Discord voice and streams take while `server_id` is the exit:
-/// another server's id, `direct`, or `None` when the server carries them itself.
-/// Returns the repository before and after the change, or `None` if nothing changed.
 pub async fn set_discord_voice_route(
     state: &AppState,
     server_id: &str,
@@ -342,8 +335,6 @@ pub async fn set_discord_voice_route(
     *state.repository.write().await = next.clone();
     Ok(Some((before, next)))
 }
-/// Save an automatic rule (see `auto_routing`). Returns the repository before
-/// and after the change, or `None` when the rule exists or was removed by the user.
 pub async fn add_auto_rule(
     state: &AppState,
     target: &super::auto_routing::Target,
@@ -362,9 +353,6 @@ pub async fn add_auto_rule(
     *state.repository.write().await = next.clone();
     Ok(Some((before, next)))
 }
-/// Record the member auto server `server_id` starts on (see
-/// `Repository::balancer_leads`). Nothing is saved for an unknown server, a
-/// plain server or a tag the balancer does not have.
 pub async fn set_balancer_lead(state: &AppState, server_id: &str, lead: &str) -> Result<()> {
     let _guard = state.mutations.lock().await;
     let before = state.repository.read().await;
@@ -441,7 +429,6 @@ pub struct ImportResult {
     pub catalog: Value,
     pub diagnostics: Vec<crate::subscription::parser::ImportDiagnostic>,
 }
-/// A downloaded and parsed subscription that has not been applied yet.
 pub struct PreparedImport {
     input: String,
     id: String,
@@ -460,8 +447,6 @@ pub async fn import(
     let prepared = prepare_import(state, input, name, refresh_id).await?;
     apply_import(state, prepared).await
 }
-/// Network and parsing only: callers do not hold the maintenance transaction
-/// while a subscription downloads, so connecting is never blocked by it.
 pub async fn prepare_import(
     state: &AppState,
     input: String,
@@ -622,8 +607,6 @@ pub async fn apply_import(state: &AppState, prepared: PreparedImport) -> Result<
         next.rules
             .retain(|rule| rule.preset_id.as_deref() != Some(provider_rules.as_str()));
         if !incoming.is_empty() {
-            // Provider rules only run in Rules mode. Global mode ignores them and
-            // would send Russian banks through the VPN as well.
             next.routing_mode = "rules".into();
         }
         next.rules.extend(incoming);
@@ -680,44 +663,31 @@ pub fn generate_preset_rules(preset_id: &str, target_proxy: &str) -> Result<Vec<
             is_domain: false,
         }
     };
-    // Russian services that refuse foreign exits (Госуслуги, ФНС, РЖД, Почта).
     let russian = [
         rule(Geoip, "private", "direct"),
         rule(Geosite, "category-ru", "direct"),
         rule(Geosite, "ru-available-only-inside", "direct"),
         rule(Geoip, "ru", "direct"),
     ];
-    // runetfreedom's curated domains (re:filter and the community list) and the
-    // blocked address ranges; the community ranges are mostly not in ru-blocked.
     let blocked = [
         rule(Geosite, "ru-blocked", target_proxy),
         rule(Geoip, "ru-blocked", target_proxy),
         rule(Geoip, "ru-blocked-community", target_proxy),
     ];
     let mut rules: Vec<Rule> = match preset_id {
-        // Russian sites and the rest of the system stay direct. Only the
-        // blocking lists, YouTube, Telegram and the Discord process use the VPN.
-        // A final MATCH would tunnel the whole system. Servers that drop Discord
-        // voice are detected on connect; see `discord_voice`.
         "russia-optimized" => russian
             .into_iter()
             .chain(blocked)
-            // The desktop client, including voice, is blocked and must use the
-            // VPN. A domain list misses the voice-server addresses.
             .chain([rule(Application, "Discord.exe", target_proxy)])
             .collect(),
         "bypass-blocking" => blocked.into_iter().collect(),
         "russia-direct" => russian.into_iter().collect(),
         _ => return Err(BackendError::new("INVALID_PRESET", "Unknown rule preset")),
     };
-    // Android apps can only bypass the VPN; the Discord.exe rule would be a no-op.
     if cfg!(target_os = "android") {
         rules.retain(|rule| !matches!(rule.matcher, Application) || rule.server_id == "direct");
     }
     if matches!(preset_id, "russia-optimized" | "bypass-blocking") {
-        // Whole services, not only their blocked hosts: YouTube's video CDN,
-        // Discord's gateway and media, and Telegram, which is throttled by DPI,
-        // including its bare-address data centres.
         rules.extend([
             rule(Geosite, "youtube", target_proxy),
             rule(Geosite, "discord", target_proxy),
@@ -728,13 +698,6 @@ pub fn generate_preset_rules(preset_id: &str, target_proxy: &str) -> Result<Vec<
     Ok(ordered_rules(&rules).into_iter().cloned().collect())
 }
 
-/// Only built-in preset rows are sorted. Manual rows retain their relative order and priority.
-/// Compile saved rows as-is: do not recreate deleted/disabled rows when loading or connecting.
-///
-/// An application routed through a VPN matches every destination, so it is evaluated after
-/// the built-in presets: Russian services that reject foreign exits (ФНС, РЖД, Почта, ФССП)
-/// still go direct from that application, and blocked ones still use the VPN. Manual
-/// direct/block applications and manual domain/IP/geo rows keep the highest priority.
 pub fn ordered_rules(rules: &[Rule]) -> Vec<&Rule> {
     use crate::storage::repository::RuleMatcher;
     let mut rows: Vec<_> = rules.iter().collect();
@@ -743,18 +706,12 @@ pub fn ordered_rules(rules: &[Rule]) -> Vec<&Rule> {
             r.preset_id.as_deref(),
             Some("russia-optimized" | "bypass-blocking" | "russia-direct")
         );
-        // Russian domains and IPs come before every proxy list. Otherwise a
-        // site such as 2ip.ru that also appears in a blocking list, or that
-        // resolves to a foreign CDN address, leaves through the VPN.
         let rank = if r.matcher == RuleMatcher::Final {
             9
         } else if builtin
             && r.matcher == RuleMatcher::Application
             && !["direct", "block"].contains(&r.server_id.as_str())
         {
-            // A preset application (Discord) talks only to blocked services. Its
-            // voice servers are bare addresses, so a Russian GeoIP match must not
-            // send them to the direct path where they drop after a few minutes.
             1
         } else if !builtin {
             if r.matcher == RuleMatcher::Application
@@ -777,16 +734,12 @@ pub fn ordered_rules(rules: &[Rule]) -> Vec<&Rule> {
         } else {
             6
         };
-        // Automatic rules come after the user's and the subscription's own
-        // rules, and before the built-in lists: a checked site beats a list.
         let automatic = super::auto_routing::is_automatic(r);
         (rank, automatic, if builtin { r.id.as_str() } else { "" })
     });
     rows
 }
 
-/// Replace the legacy preset that still tunnels every connection. Missing or
-/// disabled current rows are user choices, not a reliable migration marker.
 pub fn upgrade_russia_optimized(repo: &mut Repository) -> bool {
     use crate::storage::repository::RuleMatcher;
     let preset = "russia-optimized";
@@ -817,9 +770,6 @@ pub fn upgrade_russia_optimized(repo: &mut Repository) -> bool {
     true
 }
 
-/// Move saved rules to the categories of the current geo database. A built-in
-/// preset from an older build is regenerated with its server; any other geosite
-/// or GeoIP row is renamed in place, and rows the rename made identical merge.
 pub fn migrate_geo_tags(repo: &mut Repository) -> bool {
     use crate::storage::repository::{current_geo_tag, RuleMatcher};
     let kind = |matcher: RuleMatcher| match matcher {
@@ -962,7 +912,6 @@ fn reconcile_nodes<'a>(
                 .copied()
                 .filter(|previous| !claimed.contains(previous.id.as_str()));
             let first = matches.next()?;
-            // Ambiguous endpoints must never merge two different accounts.
             matches.next().is_none().then_some(first)
         });
         if let Some(previous) = previous {
@@ -985,124 +934,4 @@ fn reconcile_nodes<'a>(
 }
 
 #[cfg(test)]
-mod refresh_tests {
-    use super::*;
-
-    // Preserve the previous algorithm as an oracle for ambiguous endpoints,
-    // duplicate IDs and rotations that have already claimed a previous row.
-    fn reference_reconcile(
-        old: &[crate::domain::node::VpnNode],
-        incoming: &mut [crate::domain::node::VpnNode],
-    ) -> (usize, usize, usize) {
-        let mut claimed = std::collections::HashSet::new();
-        let (mut added, mut updated) = (0, 0);
-        for node in incoming {
-            let same_id = old
-                .iter()
-                .find(|previous| previous.id == node.id && !claimed.contains(&previous.id));
-            let matches: Vec<_> = old
-                .iter()
-                .filter(|previous| {
-                    !claimed.contains(&previous.id)
-                        && previous.address == node.address
-                        && previous.port == node.port
-                        && previous.protocol == node.protocol
-                        && previous.name == node.name
-                })
-                .collect();
-            let previous = same_id.or_else(|| (matches.len() == 1).then(|| matches[0]));
-            if let Some(previous) = previous {
-                node.id = previous.id.clone();
-                updated += usize::from(previous != node);
-                claimed.insert(previous.id.clone());
-            } else {
-                added += 1;
-            }
-        }
-        (added, updated, old.len().saturating_sub(claimed.len()))
-    }
-
-    #[test]
-    fn indexed_refresh_matches_previous_algorithm_on_collisions_and_reordering() {
-        let old: Vec<_> = (0..12)
-            .map(|i| {
-                crate::subscription::uri::parse(
-                    &format!(
-                        "trojan://password-{i}@host-{}.example:443#Server-{}",
-                        i / 3,
-                        i / 3
-                    ),
-                    "sub",
-                )
-                .unwrap()
-            })
-            .collect();
-        for duplicate_ids in [false, true] {
-            let mut old = old.clone();
-            if duplicate_ids {
-                old[1].id = old[0].id.clone();
-            }
-            for rotation in 0..old.len() {
-                let mut incoming = old.clone();
-                incoming.rotate_left(rotation);
-                incoming.truncate(9);
-                for (i, node) in incoming.iter_mut().enumerate() {
-                    if i % 2 == 0 {
-                        node.credential = "rotated-password".into();
-                        node.identify().unwrap();
-                    }
-                }
-                incoming.push(old[0].clone());
-                incoming.push(
-                    crate::subscription::uri::parse("socks5://new.example:1080", "sub").unwrap(),
-                );
-                let mut expected = incoming.clone();
-                let counts = reference_reconcile(&old, &mut expected);
-                let change = reconcile_nodes(&old, &mut incoming, "sub");
-                assert!(incoming == expected);
-                assert_eq!((change.added, change.updated, change.removed), counts);
-            }
-        }
-    }
-
-    #[test]
-    #[ignore = "Performance diagnostic; compares a 4096-server refresh with the previous algorithm"]
-    fn indexed_refresh_benchmark() {
-        let template = crate::subscription::uri::parse("socks5://example.org:1080", "sub").unwrap();
-        let old: Vec<_> = (0..4096)
-            .map(|i| {
-                let mut node = template.clone();
-                node.id = i.to_string();
-                node.address = format!("server-{i}.example");
-                node
-            })
-            .collect();
-        let mut incoming = old.clone();
-        incoming.reverse();
-        let mut expected = incoming.clone();
-        let before = std::time::Instant::now();
-        let counts = reference_reconcile(&old, &mut expected);
-        let baseline = before.elapsed();
-        let before = std::time::Instant::now();
-        let change = reconcile_nodes(&old, &mut incoming, "sub");
-        let optimized = before.elapsed();
-        assert!(incoming == expected);
-        assert_eq!((change.added, change.updated, change.removed), counts);
-        println!("4096-server refresh: previous={baseline:?}, indexed={optimized:?}");
-    }
-    #[test]
-    fn credential_rotation_preserves_selection_and_reports_change() {
-        let old =
-            crate::subscription::uri::parse("trojan://old-password@example.org:443#Server", "sub")
-                .unwrap();
-        let new =
-            crate::subscription::uri::parse("trojan://new-password@example.org:443#Server", "sub")
-                .unwrap();
-        let mut incoming = vec![new];
-        let change = reconcile_nodes(std::slice::from_ref(&old), &mut incoming, "sub");
-        assert_eq!(incoming[0].id, old.id);
-        assert_eq!((change.added, change.updated, change.removed), (0, 1, 0));
-        let change = reconcile_nodes(&incoming.clone(), &mut incoming, "sub");
-        assert_eq!((change.added, change.updated, change.removed), (0, 0, 0));
-    }
-}
+mod refresh_tests;

@@ -43,7 +43,6 @@
 		next?: string;
 		mood?: Mood;
 		weight: number;
-		/** How long, in ms, the face takes to move from wherever it was to this segment's first pose. */
 		bridge: number;
 	}
 	interface Marker {
@@ -78,7 +77,6 @@
 								: 'idle',
 	);
 
-	// What the face looks like right now: where each layer sits and what each contour is.
 	interface Look {
 		transforms: string[];
 		opacities: string[];
@@ -110,13 +108,6 @@
 	let playing: Segment | undefined;
 	let lastExpression: Expression | undefined;
 
-	/**
-	 * Carries the face from the look it had to the first pose of the next segment, so an
-	 * interaction never snaps. Lottie draws plain SVG, so the layer transforms and the
-	 * contours can be interpolated by the browser; the target WebView2 can morph path
-	 * data, and elsewhere the face simply cuts to the new segment. Differences too small
-	 * to see are skipped, so a reaction starts at once instead of after a pointless blend.
-	 */
 	function bridge(from: Look, limit: number): Animation[] {
 		const pairs: [Element, 'transform' | 'opacity' | 'd', string, string][] =
 			[];
@@ -210,8 +201,6 @@
 						progressiveLoad: false,
 					},
 				});
-				// Android paces animation frames to 30 a second (framePacing.ts);
-				// without subframes the face draws each of them once.
 				if (isAndroid) player.setSubframe(false);
 				player.addEventListener('DOMLoaded', () => {
 					if (!disposed) {
@@ -221,9 +210,7 @@
 				});
 				animation = player;
 			})
-			.catch(() => {
-				/* Keep the original SVG if the lazy player cannot load. */
-			});
+			.catch(() => {});
 		return () => {
 			disposed = true;
 			animation?.destroy();
@@ -239,7 +226,6 @@
 		const connected = status === 'connected';
 		if (!connected) connectedCelebrated = false;
 		if (reducedMotion) {
-			// Reduced motion keeps the mood but drops the movement: a still pose per state.
 			interrupted = null;
 			const pose = segments.get(
 				name === 'error'
@@ -257,9 +243,6 @@
 		}
 		const before = lastExpression;
 		lastExpression = name;
-		// Disconnecting plays out as an "oh", a slump, a nap, then a wake-up.
-		// The status can move on to "disconnected" a moment after it starts, but once
-		// begun the sequence finishes unless the user does something else.
 		const finishing =
 			before === 'disconnecting' &&
 			(name === 'idle' || name === 'wink') &&
@@ -277,8 +260,6 @@
 			playing = segment;
 			segmentName = segment.name;
 			segmentFinished = false;
-			// A resting loop lets the face fidget now and then: after a few breaths it
-			// plays one gesture, then goes back to breathing.
 			loopsLeft =
 				segment.kind === 'loop' && segment.mood
 					? loopsBeforeGesture(Math.random)
@@ -354,8 +335,6 @@
 			interrupted = look();
 			bridges.forEach((item) => item.cancel());
 			bridges = [];
-			// Svelte may run onMount teardown before effect teardown. Lottie clears
-			// its event registry on destroy, so it must not be accessed afterwards.
 			if (!disposed) {
 				player.removeEventListener('complete', complete);
 				player.removeEventListener('loopComplete', loopComplete);

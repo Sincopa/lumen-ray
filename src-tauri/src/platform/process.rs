@@ -1,4 +1,3 @@
-//! Hidden console process, explicit inherited handles, Job Object ownership and graceful stop.
 use crate::domain::errors::{BackendError, Result};
 use std::{
     os::windows::{
@@ -112,7 +111,6 @@ impl CoreProcess {
         Ok(process)
     }
     fn launch(core: &Path) -> Result<(Self, std::fs::File, std::fs::File)> {
-        // Each child gets one immutable geo snapshot; do not race through process-global env.
         let mut vars: Vec<_> = std::env::vars_os()
             .filter(|(key, _)| {
                 let k = key.to_string_lossy();
@@ -142,7 +140,6 @@ impl CoreProcess {
         environment.push(0);
         let executable = wide(core.as_os_str());
         let directory = wide(core.parent().ok_or_else(error)?.as_os_str());
-        // argv[0] is fixed; lpApplicationName selects the exact verified executable.
         let mut arguments = wide(std::ffi::OsStr::new("xray.exe run -config stdin:"));
         let (input_read, input_write) = pipe()?;
         let (output_read, output_write) = pipe()?;
@@ -239,7 +236,6 @@ impl CoreProcess {
         if self.try_wait()?.is_some() {
             return Ok(());
         }
-        // An isolated normal/elevated helper attaches only to this child's hidden console.
         let executable = std::env::current_exe()?;
         let result = tokio::time::timeout(
             Duration::from_secs(2),

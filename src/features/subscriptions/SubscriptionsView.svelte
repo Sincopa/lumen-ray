@@ -28,13 +28,11 @@
 	const catalogStore = catalog.state;
 	const connectionStore = connection.state;
 
-	// Local state
 	let editingId = $state<string | null>(null);
 	let editName = $state('');
 	let editInputEl = $state<HTMLInputElement | null>(null);
 	let deleting = $state<Subscription | null>(null);
 	let menu = $state<string | null>(null);
-	// Each card refreshes on its own; one refresh does not lock the others.
 	const refreshing = new SvelteSet<string>();
 	let error = $state('');
 	let deleteBusy = $state(false);
@@ -49,10 +47,7 @@
 			$catalogStore.subscriptions[0]?.id,
 	);
 
-	// A subscription can go while connected; only a connect or disconnect in
-	// flight waits, so the removal does not race the tunnel it may stop.
 	const deleteBlocked = $derived($connectionStore.busy);
-	/** The tunnel runs (or is heading) through a server of `sub`. */
 	function carriesTunnel(sub: Subscription) {
 		const snapshot = $connectionStore;
 		if (!isActive(snapshot.status)) return false;
@@ -71,8 +66,6 @@
 	async function activateSubscription(id: string) {
 		try {
 			await catalog.selectSubscription(id);
-			// The subscription brings back the server last chosen in it. A running
-			// tunnel moves there too instead of staying on the old subscription.
 			const serverId = get(catalog.state).selectedServerId;
 			const snapshot = get(connection.state);
 			if (
@@ -91,7 +84,6 @@
 		if (activeSubId !== id) void activateSubscription(id);
 	}
 
-	/** The whole card selects it; its own buttons and fields keep their clicks. */
 	function selectFromCard(id: string, event: MouseEvent) {
 		const target = event.target as HTMLElement | null;
 		if (target?.closest('button, input, a, .popup-menu')) return;
@@ -113,7 +105,6 @@
 		menu = subId;
 	}
 
-	// Action handlers
 	async function refresh(id: string) {
 		if (refreshing.has(id)) return;
 		refreshing.add(id);
@@ -200,8 +191,6 @@
 	}}
 />
 
-<!-- Figma "Подписки": every profile is a card with its numbers; the one in use
-     is lighter and carries the green dot. -->
 <section
 	class="subscriptions-view"
 	bind:this={viewEl}
@@ -345,8 +334,6 @@
 	.sub-card-wrapper.has-open-menu {
 		z-index: 50;
 	}
-	/* 24px cards, 19/20/19/23 padding and 20px between the title row and the
-	   numbers. 2% white; the active profile 5% with a soft inner glow. */
 	.sub-card {
 		display: flex;
 		flex-direction: column;
@@ -363,7 +350,6 @@
 			gap 220ms ease;
 		cursor: pointer;
 	}
-	/* Figma "profile open": the card in use also has a 5% inside stroke. */
 	.sub-card.active {
 		background: var(--design-panel-open);
 		box-shadow: var(--design-edge), var(--design-glow);
@@ -403,7 +389,6 @@
 		text-align: left;
 		flex: 1;
 	}
-	/* Not cap-trimmed: the ellipsis clip would cut ascenders and descenders. */
 	.sub-name {
 		font-size: 16px;
 		font-weight: 400;

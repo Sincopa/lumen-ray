@@ -5,7 +5,6 @@
 	interface Props {
 		label: string;
 		description?: string;
-		/** Current value shown as a chip before the chevron. */
 		value?: string;
 		class?: string;
 		showChevron?: boolean;

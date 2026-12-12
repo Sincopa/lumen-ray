@@ -29,7 +29,7 @@ async function runLimited<T>(
 				try {
 					await task(item);
 				} catch {
-					/* Keep processing other items. */
+					// A failed item must not stop the rest of the queue.
 				}
 			}
 		}),

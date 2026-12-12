@@ -22,7 +22,6 @@
 		isSub: boolean;
 		selectMode: boolean;
 		checked: boolean;
-		/** Rows inside a group: a 24px chip with a 16px flag. */
 		compact?: boolean;
 		onPickServer: () => void;
 		onToggle: () => void;

@@ -1,5 +1,3 @@
-//! Login item as a per-user LaunchAgent. launchd reads it at the next login;
-//! it is never loaded now, which would start a second Lumen immediately.
 use crate::domain::errors::{BackendError, Result};
 use std::path::{Path, PathBuf};
 const LABEL: &str = "app.lumen.desktop";
@@ -27,7 +25,6 @@ fn escape(value: &str) -> String {
     out
 }
 fn plist(executable: &Path) -> Option<String> {
-    // XML 1.0 cannot carry control characters even escaped.
     let path = executable
         .to_str()
         .filter(|p| !p.chars().any(char::is_control))?;
@@ -55,7 +52,6 @@ fn plist(executable: &Path) -> Option<String> {
         escape(path)
     ))
 }
-/// A mounted disk image or a quarantined app's randomized copy is gone by the next login.
 fn transient(executable: &Path) -> bool {
     executable.starts_with("/Volumes")
         || executable
@@ -89,7 +85,6 @@ pub fn set_autostart(enabled: bool) -> Result<()> {
     }
     Ok(())
 }
-/// On only if the agent starts this executable: a moved app needs re-registering.
 pub fn is_autostart() -> bool {
     let (Some(path), Ok(exe)) = (agent(), std::env::current_exe()) else {
         return false;

@@ -1,29 +1,19 @@
-//! Routing decisions the core prints at the `info` log level. Automatic routing
-//! (`services::auto_routing`) reads them to learn which sites the computer
-//! opens and which path each one takes. Lines are parsed in memory only:
-//! nothing here is logged or saved. In TUN mode on Windows the core runs in the
-//! elevated tunnel helper, which passes the parsed events to Lumen as `encode`d
-//! records over its log pipe.
-
-/// One routing fact from a core output line.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CoreEvent {
-    /// A session entered through a SOCKS inbound: Lumen's own checks (`probe`),
-    /// not traffic of the computer.
-    Probe { session: u64 },
-    /// The router chose where a session goes. `outbound` is `None` when no rule
-    /// matched and the first outbound (the VPN) took it.
+    Probe {
+        session: u64,
+    },
     Route {
         session: u64,
         host: String,
         port: u16,
         outbound: Option<String>,
     },
-    /// The outbound could not carry a session.
-    Failed { session: u64 },
+    Failed {
+        session: u64,
+    },
 }
 
-/// The event in one core output line: `<date> <time> [Info] [<session>] <rest>`.
 pub fn parse(line: &[u8]) -> Option<CoreEvent> {
     let line = std::str::from_utf8(line).ok()?.trim_end();
     let start = line.find("[Info] [").map(|at| at + 8)?;
@@ -56,10 +46,6 @@ pub fn parse(line: &[u8]) -> Option<CoreEvent> {
     .then_some(CoreEvent::Failed { session })
 }
 
-/// One event as a line of the tunnel helper's log pipe. In TUN mode the core
-/// runs in the elevated helper, while automatic routing runs in Lumen:
-/// `P <session>`, `F <session>`, `R <session> <port> <outbound or -> <host>`.
-/// Only Windows runs the core in a helper.
 #[cfg(any(windows, test))]
 pub fn encode(event: &CoreEvent) -> Option<String> {
     let token = |value: &str| {
@@ -89,7 +75,6 @@ pub fn encode(event: &CoreEvent) -> Option<String> {
     })
 }
 
-/// The event `encode` wrote, or `None` for anything else.
 #[cfg(any(windows, test))]
 pub fn decode(record: &str) -> Option<CoreEvent> {
     let mut fields = record.split(' ');
@@ -117,14 +102,11 @@ pub fn decode(record: &str) -> Option<CoreEvent> {
     fields.next().is_none().then_some(event)
 }
 
-/// `Route::outbound` of a default route in an encoded event.
 #[cfg(any(windows, test))]
 const NO_OUTBOUND: &str = "-";
-/// Longest host name or outbound tag an encoded event carries.
 #[cfg(any(windows, test))]
 const MAX_TOKEN: usize = 253;
 
-/// Host and port of `tcp:example.com:443`, `udp:[2001:db8::1]:443`.
 fn destination(target: &str) -> Option<(String, u16)> {
     let address = target
         .strip_prefix("tcp:")

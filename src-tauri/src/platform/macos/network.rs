@@ -1,8 +1,6 @@
-//! Read-only network state from the system tools; Lumen installs no routes on macOS.
 use crate::domain::errors::{BackendError, Result};
 use std::net::IpAddr;
 
-/// Interfaces of other VPNs, Apple services and loopback.
 pub(crate) fn is_physical(interface: &str) -> bool {
     ![
         "lo", "utun", "ipsec", "ppp", "gif", "stf", "awdl", "llw", "anpi", "ap",
@@ -56,7 +54,6 @@ fn resolvers(text: &str) -> Vec<Resolver> {
                         .and_then(|(_, name)| name.strip_suffix(')'))
                         .map(str::to_owned)
                 }
-                // Scoped link-local servers (`fe80::1%en0`) do not parse and are skipped.
                 key if key.starts_with("nameserver[") => {
                     if let Ok(ip) = value.parse::<IpAddr>() {
                         if !ip.is_loopback() && !ip.is_unspecified() {
@@ -70,7 +67,6 @@ fn resolvers(text: &str) -> Vec<Resolver> {
     }
     list
 }
-/// Scoped resolvers first: while another VPN is primary, the default one is its tunnel.
 fn select_dns(text: &str) -> Option<Vec<String>> {
     let list = resolvers(text);
     let usable = |r: &&Resolver| {
@@ -90,7 +86,6 @@ fn select_dns(text: &str) -> Option<Vec<String>> {
             servers
         })
 }
-/// DNS configured on the active physical network.
 pub fn system_dns() -> Result<Vec<String>> {
     output("/usr/sbin/scutil", &["--dns"])
         .and_then(|text| select_dns(&text))
@@ -104,8 +99,6 @@ fn physical_ipv6_default(text: &str) -> bool {
         fields.first() == Some(&"default") && fields.get(3).is_some_and(|name| is_physical(name))
     })
 }
-/// macOS adds a scoped `default` route for every utun, so only physical interfaces count.
-/// Unused until macOS gets TUN.
 #[allow(dead_code)]
 pub fn physical_ipv6_available() -> bool {
     output("/usr/sbin/netstat", &["-rn", "-f", "inet6"])

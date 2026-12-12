@@ -29,9 +29,7 @@ export interface NativeSettings {
 	notifyReconnect: boolean;
 	notifyExpiry: boolean;
 	notifyUpdate: boolean;
-	/** Settings > App appearance; see services/appIcon.ts. */
 	appIcon: string;
-	/** Sites that do not open move between direct and the VPN. Desktop only. */
 	autoRouting: boolean;
 	coreVersion: string;
 }
@@ -87,8 +85,6 @@ export const settingsReady = ready;
 void ready.catch(() => {});
 let writes: Promise<void> = Promise.resolve();
 
-/** Icon picks share the settings queue, so an older settings response cannot
- * restore the previous icon after the native window has already changed. */
 export function updateAppIcon(icon: string): Promise<void> {
 	const operation = writes.then(async () => {
 		await ready;
@@ -116,10 +112,9 @@ export function updateNativeSettings(
 			try {
 				saved = await invoke<NativeSettings>('get_settings');
 			} catch {
-				// The last confirmed snapshot remains the safe local value.
+				// Use the fallback settings if the native store is unavailable.
 			}
 			nativeSettings.set(saved);
-			// A Mac app run from its disk image can be fixed by the user.
 			settingsError.set(
 				errorCode(error) === 'autostartUnavailable'
 					? 'autostartUnavailable'
@@ -132,7 +127,6 @@ export function updateNativeSettings(
 	return operation;
 }
 
-// A saved TUN mode would fail to connect where TUN is unavailable.
 if (!supportsTun)
 	void ready
 		.then(() => {

@@ -1,8 +1,4 @@
-//! Bridge from the Lumen Rust core to the Android side: VPN consent, the
-//! foreground `VpnService` that runs Xray in-process, installed apps, battery
-//! settings. Every call is async; the Kotlin command runs on the main thread,
-//! so a blocking call from the main thread would deadlock.
-use serde::{Deserialize, Serialize};
+    use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use tauri::{
     plugin::{Builder, TauriPlugin},
@@ -12,9 +8,7 @@ use tauri::{
 #[cfg(target_os = "android")]
 const PLUGIN_IDENTIFIER: &str = "app.lumen.plugin";
 
-/// A refusal from the Android side, with the same codes the desktop core uses
-/// (`VPN_PERMISSION_DENIED`, `CORE_START_FAILED`, `INVALID_CONFIG`, ...).
-#[derive(Debug, Clone)]
+  #[derive(Debug, Clone)]
 pub struct Error {
     pub code: String,
     pub message: String,
@@ -39,41 +33,30 @@ impl std::error::Error for Error {}
 
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// Everything the service needs to bring the tunnel up again without the UI:
-/// Always-on VPN, the Quick Settings tile and boot start reuse the last plan.
-#[derive(Debug, Clone, Serialize)]
+  #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StartRequest {
-    /// Complete Xray JSON with the `tun` inbound.
-    pub config: String,
-    /// Directory with geoip.dat and geosite.dat.
-    pub asset_dir: String,
-    /// Packages that bypass the VPN. Ignored when `included_apps` is not empty.
-    pub excluded_apps: Vec<String>,
-    /// When not empty, only these packages use the VPN.
-    pub included_apps: Vec<String>,
-    /// Shown in the persistent notification.
-    pub server_name: String,
-    /// The DNS address announced to apps; Xray answers it inside the tunnel.
-    pub dns: String,
+         pub config: String,
+         pub asset_dir: String,
+         pub excluded_apps: Vec<String>,
+         pub included_apps: Vec<String>,
+         pub server_name: String,
+         pub dns: String,
     pub ipv6: bool,
     pub mtu: u32,
-    /// Bring the tunnel up after a reboot when the user enabled auto-connect.
-    pub auto_connect: bool,
+         pub auto_connect: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
-    /// `idle`, `connecting`, `connected`, `stopping` or `error`.
-    pub state: String,
+         pub state: String,
     pub running: bool,
     #[serde(default)]
     pub error_code: Option<String>,
     #[serde(default)]
     pub error_message: Option<String>,
-    /// Unix milliseconds of the current connection.
-    #[serde(default)]
+         #[serde(default)]
     pub started_at: Option<u64>,
     #[serde(default)]
     pub server_name: Option<String>,
@@ -175,14 +158,11 @@ impl<R: Runtime> Lumen<R> {
         ))
     }
 
-    /// Shows the system VPN consent dialog when needed. `true` once Lumen may
-    /// establish a VPN; `false` when the user declined.
-    pub async fn prepare(&self) -> Result<bool> {
+              pub async fn prepare(&self) -> Result<bool> {
         Ok(self.call::<Granted>("prepare", ()).await?.granted)
     }
 
-    /// Starts or replaces the tunnel and resolves once Xray is running.
-    pub async fn start(&self, request: &StartRequest) -> Result<Status> {
+         pub async fn start(&self, request: &StartRequest) -> Result<Status> {
         self.call("start", request).await
     }
 
@@ -198,16 +178,13 @@ impl<R: Runtime> Lumen<R> {
         self.call("stats", ()).await
     }
 
-    /// Loads the configuration in the embedded core without starting it.
-    pub async fn validate(&self, config: &str, asset_dir: &str) -> Result<()> {
+         pub async fn validate(&self, config: &str, asset_dir: &str) -> Result<()> {
         self.call::<serde_json::Value>("validate", ValidateRequest { config, asset_dir })
             .await
             .map(|_| ())
     }
 
-    /// Starts a short-lived second core next to the tunnel (latency checks);
-    /// returns its id for [`Self::stop_probe`].
-    pub async fn start_probe(&self, config: &str, asset_dir: &str) -> Result<i64> {
+              pub async fn start_probe(&self, config: &str, asset_dir: &str) -> Result<i64> {
         #[derive(Deserialize)]
         struct Probe {
             id: i64,
@@ -232,8 +209,7 @@ impl<R: Runtime> Lumen<R> {
         Ok(self.call::<Apps>("installedApps", ()).await?.apps)
     }
 
-    /// PNG data URLs by package name.
-    pub async fn app_icons(
+         pub async fn app_icons(
         &self,
         packages: &[String],
         size: u32,
@@ -248,8 +224,7 @@ impl<R: Runtime> Lumen<R> {
         Ok(self.call::<Version>("coreVersion", ()).await?.version)
     }
 
-    /// Opens an https link in the browser.
-    pub async fn open_url(&self, url: &str) -> Result<()> {
+         pub async fn open_url(&self, url: &str) -> Result<()> {
         #[derive(Serialize)]
         struct OpenUrl<'a> {
             url: &'a str,
@@ -259,8 +234,7 @@ impl<R: Runtime> Lumen<R> {
             .map(|_| ())
     }
 
-    /// Switches the home screen entry to the activity-alias of `icon`.
-    pub async fn set_launcher_icon(&self, icon: &str) -> Result<()> {
+         pub async fn set_launcher_icon(&self, icon: &str) -> Result<()> {
         #[derive(Serialize)]
         struct LauncherIcon<'a> {
             icon: &'a str,
@@ -270,15 +244,13 @@ impl<R: Runtime> Lumen<R> {
             .map(|_| ())
     }
 
-    /// Moves Lumen's task to the background; the VPN service keeps running.
-    pub async fn move_to_background(&self) -> Result<()> {
+         pub async fn move_to_background(&self) -> Result<()> {
         self.call::<serde_json::Value>("moveToBackground", ())
             .await
             .map(|_| ())
     }
 
-    /// Opens Android VPN settings: Always-on VPN and "Block connections without VPN".
-    pub async fn open_vpn_settings(&self) -> Result<()> {
+         pub async fn open_vpn_settings(&self) -> Result<()> {
         self.call::<serde_json::Value>("openVpnSettings", ())
             .await
             .map(|_| ())

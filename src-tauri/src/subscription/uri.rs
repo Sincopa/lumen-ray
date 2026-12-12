@@ -65,11 +65,6 @@ pub fn parse(input: &str, subscription: &str) -> Result<VpnNode> {
         .collect();
     let q_str = |key: &str| query.get(key).map(String::as_str).unwrap_or_default();
     let q = |key: &str| query.get(key).cloned().unwrap_or_default();
-    // A link is never skipped for a key Lumen does not know: like every client,
-    // Lumen ignores hints meant for others, and Lumen's own defaults are the
-    // strict ones (certificates are checked). The keys Xray needs and the
-    // fields do not model go into the server's provider outbound below. Skipped
-    // are only links that turn certificate checks off and settings Xray cannot run.
     let encryption = q_str("encryption");
     let header_type = q_str("headerType");
     let kcp = matches!(q_str("type"), "kcp" | "mkcp");

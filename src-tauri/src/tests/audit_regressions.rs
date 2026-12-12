@@ -62,7 +62,6 @@ async fn proxy_only_import_never_downloads_normalized_urls_while_disconnected() 
 fn startup_migrations_preserve_deleted_and_disabled_current_preset_rows() {
     for preset in ["russia-optimized", "bypass-blocking", "russia-direct"] {
         let mut rows = generate_preset_rules(preset, "subscription").unwrap();
-        // In particular, delete the rows that used to be mistaken for version markers.
         rows.retain(|rule| {
             !matches!(
                 rule.name.as_str(),

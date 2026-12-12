@@ -61,18 +61,14 @@ const STORAGE_KEY = 'lumen_shader_settings';
 class ShaderSettingsManager {
 	enabled = $state(true);
 	tooltipsEnabled = $state(true);
-	// Default idle state is the monochrome preset's active state (#666666 and #e0e0e0) dimmed by 25%
 	idleColorA = $state<string>('#4d4d4d');
 	idleColorB = $state<string>('#a8a8a8');
-	// The approved Shader Lab reference uses monochrome light.
 	colorA = $state<string>('#666666');
 	colorB = $state<string>('#e0e0e0');
 	exposure = $state<number>(1.6);
 	selectedPreset = $state<string>('monochrome');
-	/** UI scale, from 0.75 to 1.5. Tauri resizes the window. The browser zooms the page. */
 	uiScale = $state<number>(1.0);
 
-	// Compatibility getter/setter for idleColor
 	get idleColor(): string {
 		return this.idleColorA;
 	}
@@ -120,7 +116,6 @@ class ShaderSettingsManager {
 					)
 						this.exposure = parsed.exposure;
 
-					// Migrate previous default palettes; custom and other presets stay intact.
 					if (
 						(parsed.selectedPreset === 'lumen' &&
 							parsed.colorA === '#6841ee' &&
@@ -219,7 +214,6 @@ class ShaderSettingsManager {
 		this.persist();
 	}
 
-	// Changing presets ONLY changes the active state (when VPN is on)
 	applyPreset(presetId: string) {
 		const preset = SHADER_PRESETS.find((p) => p.id === presetId);
 		if (preset) {

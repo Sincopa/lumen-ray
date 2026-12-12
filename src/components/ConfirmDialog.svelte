@@ -12,7 +12,6 @@
 		onCancel: () => void;
 		onConfirm: () => void | Promise<void>;
 		busy?: boolean;
-		/** Deletions use the round back and trash buttons. */
 		destructive?: boolean;
 	}
 
@@ -73,8 +72,6 @@
 	</div>
 	{#snippet footer()}
 		{#if destructive}
-			<!-- Figma "delete screen": back on the left, the red bin on the right,
-			     on the row of the bottom navigation. -->
 			<div class="confirm-actions round">
 				<button
 					bind:this={cancelButton}
@@ -169,7 +166,6 @@
 		background: var(--design-glass-raised);
 		box-shadow: var(--design-glow);
 	}
-	/* Solid red over 20% black with a 15% white rim. */
 	.round-button.delete {
 		background: #d03441;
 		box-shadow: inset 0 0 0 1px #ffffff26;

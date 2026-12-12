@@ -1,5 +1,4 @@
 <script module lang="ts">
-	/** Main-list position kept while the brightness screen replaces settings. */
 	let resumeScroll: number | null = null;
 </script>
 
@@ -81,19 +80,15 @@
 		| 'killSwitch'
 		| 'killSwitchApps';
 
-	/** The kill switch filters programs with Windows Filtering Platform. */
 	const supportsKillSwitch = supportsTun && isDesktopWindow;
-	// Lumen's own programs and Windows' cannot be blocked (platform/kill_switch.rs).
 	const unblockable = /^[a-z]:\\windows\\|\\(lumen[^\\]*|xray)\.exe$/i;
 
 	let currentSubView = $state<SubView>('main');
-	/** The list when the program picker opened. */
 	let pickedFrom = $state<string[]>([]);
 	const updateState = applicationUpdate.state;
 	let scroller = $state<HTMLDivElement | null>(null);
 	let mainScroll = 0;
 
-	/** Android: whether Doze may stop the VPN service. */
 	let batteryUnrestricted = $state<boolean | null>(null);
 
 	async function readBattery() {
@@ -113,7 +108,6 @@
 		void invoke('open_vpn_settings').catch(() => {});
 	}
 
-	// Android back steps out of a sub-page before leaving settings.
 	$effect(() => {
 		if (!isAndroid) return;
 		const onBack = (event: Event) => {
@@ -121,7 +115,6 @@
 			event.preventDefault();
 			void back();
 		};
-		// The exemption dialog returns to Lumen; read the new state then.
 		const onVisible = () => {
 			if (document.visibilityState === 'visible') void readBattery();
 		};
@@ -150,7 +143,6 @@
 		onOpenBrightness?.();
 	}
 
-	/** Opens a sub-page from the main list and remembers where the list was. */
 	function open(view: SubView) {
 		mainScroll = scroller?.scrollTop ?? 0;
 		currentSubView = view;
@@ -250,7 +242,6 @@
 			in:screen={{ dir: currentSubView === 'main' ? -1 : 1 }}
 			out:screenOut={{ dir: currentSubView === 'main' ? -1 : 1, pin: true }}
 		>
-			<!-- A sibling of the header, so it stays pinned while the page scrolls. -->
 			<button
 				type="button"
 				class="circle-back"
@@ -313,7 +304,6 @@
 							onclick={() => open('appVersion')}
 						>
 							{#if $updateState.status === 'downloading'}
-								<!-- Figma "loading": the download as a short bar before the chevron. -->
 								<span
 									class="row-progress"
 									role="progressbar"
@@ -677,13 +667,11 @@
 					}}
 				/>
 			{:else if currentSubView === 'killSwitchApps'}
-				<!-- The picker brings its own back, search and save bar. -->
 				<ProcessPickerView
 					selectBy="path"
 					selectedProcess={pickedFrom}
 					hide={(process) => unblockable.test(process.detail)}
 					onSelect={(selected) => {
-						// Lumen may have changed the list while the picker was open.
 						const current = $killSwitch.apps.map((app) => app.path);
 						void saveKillSwitch(
 							$killSwitch.enabled,

@@ -6,11 +6,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-/**
- * The last tunnel the Rust core asked for. The service starts from it alone, so
- * Always-on VPN, the tile and boot start work while the UI is not running. It
- * holds server credentials and is sealed with [SecretBox].
- */
 internal data class VpnPlan(
     val config: String,
     val assetDir: String,
@@ -60,7 +55,6 @@ internal data class VpnPlan(
                     autoConnect = json.optBoolean("autoConnect", false),
                 )
             } catch (error: Exception) {
-                // A plan from another Keystore key (restored data) cannot be read.
                 Log.w(TAG, "Stored VPN plan is unreadable; it is discarded")
                 file.delete()
                 null

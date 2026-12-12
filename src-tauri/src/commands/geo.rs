@@ -10,7 +10,6 @@ pub async fn get_geo_database_info(
     state: tauri::State<'_, Arc<AppState>>,
 ) -> Result<GeoDatabaseInfo> {
     let data = state.data.clone();
-    // Verifying both databases performs disk I/O and hashes up to 96 MiB.
     tokio::task::spawn_blocking(move || geo::info(&data))
         .await
         .map_err(|_| BackendError::new("GEO_UPDATE_FAILED", "Could not inspect geo databases"))
@@ -47,7 +46,6 @@ pub async fn update_geo_databases(
             .await?;
         }
         if let Some(id) = &active {
-            // Xray loads geo matchers when it starts; replacing a file cannot reload them.
             crate::services::vpn_service::connect_if_current(&state, &app, id.clone(), generation)
                 .await?;
         }

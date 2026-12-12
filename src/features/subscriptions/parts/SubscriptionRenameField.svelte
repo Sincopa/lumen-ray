@@ -62,8 +62,6 @@
 </div>
 
 <style>
-	/* Figma "profile edit": the pencil, the name in 16px Medium, then check
-	   and cross, all 28px white glyphs on the card itself. */
 	.card-rename-inline {
 		display: flex;
 		align-items: center;
@@ -115,7 +113,6 @@
 	.rename-action-btn:active {
 		transform: scale(0.92);
 	}
-	/* Hover lights the icon up; nothing appears behind it. */
 	.action-svg {
 		display: block;
 		width: 100%;

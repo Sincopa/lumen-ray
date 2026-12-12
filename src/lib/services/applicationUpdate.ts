@@ -15,7 +15,6 @@ export interface ApplicationUpdateState {
 	status: ApplicationUpdateStatus;
 	currentVersion: string;
 	version: string | null;
-	/** Share of the update downloaded, 0-1, while it downloads; null if unknown. */
 	progress: number | null;
 }
 
@@ -28,8 +27,6 @@ function createApplicationUpdateController() {
 	});
 	let pendingCheck: Promise<void> | null = null;
 	let pendingInstall: Promise<void> | null = null;
-	// A failed background check (no network yet, the tunnel still coming up)
-	// tries again a little later instead of waiting for the next launch.
 	const retryDelays = [30_000, 120_000, 600_000];
 	let retries = 0;
 	let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -37,7 +34,6 @@ function createApplicationUpdateController() {
 	async function check(options: { silent?: boolean } = {}) {
 		if (pendingInstall) return pendingInstall;
 		if (pendingCheck) {
-			// The user asked while a background check runs: show that it does.
 			if (!options.silent) {
 				state.update((value) =>
 					value.status === 'downloading'
@@ -95,7 +91,6 @@ function createApplicationUpdateController() {
 		if (pendingInstall) return pendingInstall;
 		if (!runtime.isTauri) return Promise.resolve();
 		pendingInstall = (async () => {
-			// An older manifest response must settle before download state is shown.
 			await pendingCheck;
 			clearTimeout(retryTimer);
 			state.update((value) => ({

@@ -1,5 +1,3 @@
-//! Handle-based ACL edits for the application guard. Preserve existing grants
-//! and every deny permission except the execute bit added by the guard.
 use std::{
     fs::{File, OpenOptions},
     os::windows::{
@@ -84,8 +82,6 @@ fn open(path: &str) -> std::io::Result<File> {
     if !metadata.is_file() || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
         return Err(std::io::Error::other("Guard target is not a regular file"));
     }
-    // Validate the opened object too: a junction in a parent directory must
-    // not turn a harmless-looking path into a Windows or service executable.
     let mut buffer = vec![0u16; 32768];
     let length = unsafe {
         GetFinalPathNameByHandleW(
@@ -131,7 +127,6 @@ unsafe fn execute_denial(
         .then_some(denied)
 }
 
-/// A pre-existing execute deny is not ours to remove during recovery.
 pub fn can_lock(path: &str) -> bool {
     let Some((security, world)) = open(path)
         .ok()
@@ -242,8 +237,6 @@ pub fn remove_execute_deny(path: &str) -> bool {
     }
 }
 
-/// Persistent privileged input must be owned by SYSTEM/Administrators and have
-/// no effective write grant to another principal. The caller holds the handle.
 pub fn privileged(file: &File) -> bool {
     let Some(security) = Security::read(file) else {
         return false;
@@ -259,7 +252,6 @@ pub fn privileged(file: &File) -> bool {
     if security.owner.is_null() || !trusted(security.owner) || security.acl.is_null() {
         return false;
     }
-    // Generic all/write, WRITE_DAC/OWNER, DELETE, and every file/directory write bit.
     const WRITABLE: u32 = 0x500d_0156;
     unsafe {
         for index in 0..u32::from((*security.acl).AceCount) {
@@ -270,10 +262,9 @@ pub fn privileged(file: &File) -> bool {
             let header = &*ace.cast::<ACE_HEADER>();
             if header.AceFlags & 8 != 0 {
                 continue;
-            } // INHERIT_ONLY_ACE
+            }
             match header.AceType {
                 0 => {
-                    // ACCESS_ALLOWED_ACE and ACCESS_DENIED_ACE share this layout.
                     let allowed = &*ace.cast::<ACCESS_DENIED_ACE>();
                     if allowed.Mask & WRITABLE != 0
                         && !trusted(std::ptr::addr_of!(allowed.SidStart).cast_mut().cast())

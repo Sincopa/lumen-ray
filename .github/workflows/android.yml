@@ -68,7 +68,6 @@ jobs:
 
       - name: Install gomobile
         working-directory: android/core
-        # The tool directive in go.mod pins golang.org/x/mobile.
         run: |
           go install golang.org/x/mobile/cmd/gomobile
           go install golang.org/x/mobile/cmd/gobind
@@ -140,7 +139,6 @@ jobs:
         run: |
           set -eu
           version=$(node -p "require('./package.json').version")
-          # The names carry no version; the next step checks versionName inside each APK.
           gh release download "v$version" --pattern 'Lumen-*.apk' --pattern SHA256SUMS.txt --dir release/android
           cd release/android
           sha256sum --check SHA256SUMS.txt

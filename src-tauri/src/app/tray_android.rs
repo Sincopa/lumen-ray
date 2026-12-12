@@ -1,5 +1,3 @@
-//! Android has no tray. The VPN service's persistent notification and the Quick
-//! Settings tile take its place (android/plugin).
 use super::state::AppState;
 use std::sync::Arc;
 

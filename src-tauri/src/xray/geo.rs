@@ -6,15 +6,11 @@ use std::{
     time::Duration,
 };
 
-/// Rebuilt daily from antifilter, re:filter and the community lists. The
-/// previous source, NetworkKeeper/v2ray-rules-ru, stopped at 202410152325.
 pub const GEO_REPOSITORY: &str = "https://api.github.com/repos/runetfreedom/russia-v2ray-rules-dat";
 pub const GEO_SOURCE_NAME: &str = "runetfreedom/russia-v2ray-rules-dat";
 pub const BUNDLED_GEO_VERSION: &str = "202612080432";
 pub const MAX_GEOIP_SIZE: usize = 32 * 1024 * 1024;
-/// A stored geosite.dat, after `geo_compact::strip_oversized`.
 pub const MAX_GEOSITE_SIZE: usize = 64 * 1024 * 1024;
-/// The upstream geosite.dat as published (~92 MB in December 2026).
 const MAX_GEOSITE_DOWNLOAD: usize = 192 * 1024 * 1024;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -88,8 +84,6 @@ pub fn metadata_path(data: &Path) -> PathBuf {
     geo_dir(data).join("metadata.json")
 }
 
-// Each committed metadata file points to an immutable, fully validated pair.
-// A crash before the single metadata rename leaves the previous generation active.
 fn metadata(data: &Path) -> Result<GeoDatabaseMetadata> {
     serde_json::from_slice(&std::fs::read(metadata_path(data)).map_err(|_| error())?)
         .map_err(|_| error())
@@ -98,7 +92,7 @@ pub fn active_dir(data: &Path) -> Result<PathBuf> {
     let meta = metadata(data)?;
     match meta.generation {
         Some(id) if uuid::Uuid::parse_str(&id).is_ok() => Ok(geo_dir(data).join(id)),
-        None => Ok(geo_dir(data)), // Read legacy installations without changing their rules.
+        None => Ok(geo_dir(data)),
         _ => Err(error()),
     }
 }
@@ -106,7 +100,6 @@ pub fn assets_for_core(core: &Path) -> PathBuf {
     let parent = core.parent().unwrap_or(Path::new("."));
     if let Some(data) = parent.parent().and_then(Path::parent) {
         if metadata_path(data).is_file() {
-            // Invalid metadata must fail closed, never silently load older bundled files.
             return active_dir(data)
                 .map(|generation| core_assets(&generation))
                 .unwrap_or_else(|_| geo_dir(data).join("invalid"));
@@ -115,10 +108,8 @@ pub fn assets_for_core(core: &Path) -> PathBuf {
     parent.to_path_buf()
 }
 
-/// Folder inside a generation with the copy Xray loads; see `geo_compact`.
 const COMPACT: &str = "compact";
 
-/// The generation's compacted copy when it has one, otherwise the verified pair.
 fn core_assets(generation: &Path) -> PathBuf {
     let compact = generation.join(COMPACT);
     if compact.join("geoip.dat").is_file() && compact.join("geosite.dat").is_file() {
@@ -128,8 +119,6 @@ fn core_assets(generation: &Path) -> PathBuf {
     }
 }
 
-/// Add a compacted copy of a verified pair to its generation folder in one
-/// rename. Any failure leaves Xray on the original files.
 fn write_compact(generation: &Path, ip: &[u8], site: &[u8]) {
     if generation.join(COMPACT).exists() {
         return;
@@ -160,7 +149,6 @@ fn write_compact(generation: &Path, ip: &[u8], site: &[u8]) {
     );
 }
 
-/// Generations committed before compaction existed get their copy here.
 fn ensure_compact(data: &Path) {
     let Ok(generation) = active_dir(data) else {
         return;
@@ -282,10 +270,6 @@ pub fn install_snapshot(
     validate_geo_files_sync(core, staging.path())?;
     commit(data, staging, meta)
 }
-/// `data` already runs the pair `meta` describes. The tunnel helper's data
-/// folder is its own protected staging copy, verified when it was installed;
-/// a server switch then skips writing, hashing and compacting ~17 MB again
-/// (0.2-0.6 s per switch, and a new generation folder each time).
 #[cfg(windows)]
 pub fn has_snapshot(data: &Path, meta: &GeoDatabaseMetadata) -> bool {
     metadata(data).is_ok_and(|current| {
@@ -315,9 +299,6 @@ pub fn ensure_initialized(
 ) -> Result<()> {
     let runtime = runtime.into();
     let _lock = lock(data)?;
-    // A database from another source lacks the categories the presets name,
-    // and Xray refuses a config with an unknown category: replace it with the
-    // bundled one, which the next update refreshes.
     let current_source = metadata(data).is_ok_and(|m| m.source == GEO_SOURCE_NAME);
     if current_source && info(data).valid {
         ensure_compact(data);
@@ -357,7 +338,6 @@ pub fn ensure_initialized(
     };
     crate::xray::updater::atomic_write(&staging.path().join("geoip.dat"), &ip)?;
     crate::xray::updater::atomic_write(&staging.path().join("geosite.dat"), &site)?;
-    // Android has no Xray executable to run; both files matched the compiled hashes.
     #[cfg(not(target_os = "android"))]
     validate_geo_files_sync(&core, staging.path())?;
     #[cfg(target_os = "android")]
@@ -413,8 +393,6 @@ pub async fn update(data: &Path, core_path: &Path) -> Result<GeoDatabaseInfo> {
     let downloaded =
         download_file(&geosite_asset.browser_download_url, MAX_GEOSITE_DOWNLOAD).await?;
     verify_download(geosite_asset, &format!("{:x}", Sha256::digest(&downloaded)))?;
-    // The stored pair is the verified download without the oversized lists;
-    // its own hash pins it from here on, like the bundled pair's manifest.
     let geosite_bytes = super::geo_compact::strip_oversized(&downloaded).ok_or_else(error)?;
     drop(downloaded);
     if geosite_bytes.len() < 1024 || geosite_bytes.len() > MAX_GEOSITE_SIZE {
@@ -451,8 +429,6 @@ pub async fn update(data: &Path, core_path: &Path) -> Result<GeoDatabaseInfo> {
     Ok(info(data))
 }
 
-// A release without a published GitHub digest is accepted only when it is the
-// exact bundled file, using the compiled trust anchor.
 fn verify_download(asset: &Asset, actual: &str) -> Result<()> {
     let manifest: serde_json::Value =
         serde_json::from_str(include_str!("../../runtime/xray/manifest.json"))
@@ -498,7 +474,6 @@ async fn download_file(url: &str, max_size: usize) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// Loads the categories Lumen's presets use, so a database without them fails.
 fn geo_test_config() -> serde_json::Value {
     serde_json::json!({
         "log": { "loglevel": "none" },
@@ -521,8 +496,6 @@ fn geo_test_config() -> serde_json::Value {
 
 #[cfg_attr(target_os = "android", allow(dead_code))]
 pub fn validate_geo_files_sync(core_path: &Path, asset_dir: &Path) -> Result<()> {
-    // Concurrent first-run preparations otherwise spawn one Go worker pool per
-    // database check and can starve each other until their deadlines expire.
     static VALIDATION: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _validation = VALIDATION.lock().map_err(|_| error())?;
     let config_bytes = serde_json::to_vec(&geo_test_config()).map_err(|_| error())?;
@@ -602,10 +575,8 @@ mod tests {
         assert!(compact.join("geosite.dat").is_file());
         let core = data.path().join("core").join("1.0.0").join("xray.exe");
         assert_eq!(assets_for_core(&core), compact);
-        // The verified pair itself is unchanged.
         assert!(snapshot(data.path()).is_ok());
         validate_geo_files_sync(&rt.xray_binary(), &compact).unwrap();
-        // A generation from an older build gets its copy on the next start.
         std::fs::remove_dir_all(&compact).unwrap();
         assert_eq!(assets_for_core(&core), generation);
         ensure_initialized(&rt, data.path()).unwrap();
@@ -620,13 +591,10 @@ mod tests {
         let helper = tempfile::tempdir().unwrap();
         assert!(!has_snapshot(helper.path(), &meta));
         install_trusted_snapshot(helper.path(), meta.clone(), &ip, &site).unwrap();
-        // The next server switch sends the same pair: nothing to install again.
         assert!(has_snapshot(helper.path(), &meta));
-        // An updated database does go through installation.
         let mut updated = meta.clone();
         updated.geosite_sha256 = "0".repeat(64);
         assert!(!has_snapshot(helper.path(), &updated));
-        // So does a generation whose files are gone.
         std::fs::remove_dir_all(active_dir(helper.path()).unwrap()).unwrap();
         assert!(!has_snapshot(helper.path(), &meta));
     }
@@ -637,7 +605,6 @@ mod tests {
         ensure_initialized(&rt, data.path()).unwrap();
         let previous = std::fs::read(metadata_path(data.path())).unwrap();
         let (meta, ip, site) = snapshot(data.path()).unwrap();
-        // Crash after one staged file: published metadata and both active files stay intact.
         let interrupted = tempfile::tempdir_in(geo_dir(data.path())).unwrap();
         std::fs::write(interrupted.path().join("geoip.dat"), b"partial").unwrap();
         ensure_initialized(&rt, data.path()).unwrap();
@@ -675,7 +642,6 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         let rt = runtime();
         let core = crate::xray::bundle::prepare(&rt, data.path()).unwrap();
-        // Cores load the compacted copy inside the active generation.
         let active = || active_dir(data.path()).unwrap().join(COMPACT);
         assert_eq!(assets_for_core(&core), active());
         let (meta, ip, site) = snapshot(data.path()).unwrap();

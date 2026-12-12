@@ -1,17 +1,3 @@
-//! Log records of the elevated tunnel helper.
-//!
-//! The helper writes no log file of its own: an elevated process writing into
-//! the user's profile could be redirected by whoever replaces that file with a
-//! link. Its records travel over a second pipe to the parent, which owns the
-//! pipe and writes them into the normal application log (Lumen.log).
-//!
-//! Records carry only Lumen's own fixed messages and Xray diagnostic categories,
-//! never Xray output, server addresses or credentials.
-//!
-//! While automatic routing has the core log every connection, the helper also
-//! sends `R` records: the parsed routing facts (`xray::connections::encode`).
-//! The parent hands them to automatic routing in memory and never writes them
-//! to the log, so no site reaches Lumen.log.
 use crate::xray::connections::CoreEvent;
 use std::{
     io::Write,
@@ -28,24 +14,16 @@ use windows_sys::Win32::{
     System::Pipes::{GetNamedPipeClientProcessId, GetNamedPipeServerProcessId},
 };
 
-/// Longest record kept; the rest of a longer one is dropped.
 const MAX_LINE: usize = 512;
-/// Records waiting for the writer thread. Beyond this they are dropped, so a
-/// parent that stops reading can never stall the helper.
 const QUEUE: usize = 256;
-/// The parent's log target. Lumen.log keeps `app_lib` targets only.
 const TARGET: &str = "app_lib::tun_helper";
-/// The same record inside this window is counted, not sent again: a core that
-/// keeps failing to restart must not push useful history out of the rotated log.
 const REPEAT_WINDOW: Duration = Duration::from_secs(30);
-/// Distinct recent records remembered for that.
 const RECENT: usize = 64;
 
 pub fn pipe_name(id: &str) -> String {
     format!(r"\\.\pipe\lumen-{id}-log")
 }
 
-/// Printable text only, on one line, at most `MAX_LINE` bytes.
 fn sanitize(text: &str) -> String {
     let mut line = String::with_capacity(text.len().min(MAX_LINE));
     for c in text.chars() {
@@ -58,16 +36,12 @@ fn sanitize(text: &str) -> String {
     line
 }
 
-// Helper side ----------------------------------------------------------------
-
 struct PipeLogger {
     sender: Mutex<Option<mpsc::SyncSender<String>>>,
-    /// Recent records: text, when it was last sent, repeats held back since.
     recent: Mutex<Vec<(String, Instant, u32)>>,
 }
 
 impl PipeLogger {
-    /// The record to send now, or None while it repeats inside the window.
     fn admit(&self, message: String, now: Instant) -> Option<String> {
         let Ok(mut recent) = self.recent.lock() else {
             return Some(message);
@@ -124,14 +98,10 @@ static LOGGER: PipeLogger = PipeLogger {
     recent: Mutex::new(Vec::new()),
 };
 static WRITER: Mutex<Option<std::thread::JoinHandle<()>>> = Mutex::new(None);
-/// Set while a session's log pipe is attached; one load per core output line.
 static RELAYING: AtomicBool = AtomicBool::new(false);
 
-/// Prefix of a routing record; log records start with their level.
 const ROUTING: char = 'R';
 
-/// Whether this process is a tunnel helper with a parent to relay routing
-/// facts to. Always false in Lumen itself.
 pub fn relaying() -> bool {
     RELAYING.load(Ordering::Relaxed)
 }
@@ -140,8 +110,6 @@ fn routing_line(event: &CoreEvent) -> Option<String> {
     crate::xray::connections::encode(event).map(|record| format!("{ROUTING}{record}"))
 }
 
-/// Send a routing fact of the helper's core to automatic routing in the
-/// parent. Like log records, it is dropped when the queue is full.
 pub fn relay(event: &CoreEvent) {
     let Some(line) = routing_line(event) else {
         return;
@@ -153,15 +121,11 @@ pub fn relay(event: &CoreEvent) {
     }
 }
 
-/// Route the helper's records to the parent's log pipe. Without the pipe the
-/// helper still runs, only without a log.
 pub fn install(id: &str, parent: u32) {
     attach(id, parent);
     install_logger();
 }
 
-/// Make this process log through the pipe logger. Records are dropped while no
-/// session is attached. Safe to call more than once.
 pub fn install_logger() {
     static INSTALLED: std::sync::Once = std::sync::Once::new();
     INSTALLED.call_once(|| {
@@ -180,12 +144,9 @@ pub fn install_logger() {
     });
 }
 
-/// Send records to the log pipe of session `id`, which process `owner` must
-/// have created. The tunnel service attaches once per Lumen session.
 pub fn attach(id: &str, owner: u32) {
     let Ok(mut pipe) = std::fs::OpenOptions::new()
         .write(true)
-        // The parent must not act with the elevated helper's identity.
         .security_qos_flags(SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION)
         .open(pipe_name(id))
     else {
@@ -193,8 +154,7 @@ pub fn attach(id: &str, owner: u32) {
     };
     let mut server = 0;
     let owned = unsafe {
-        GetNamedPipeServerProcessId(pipe.as_raw_handle() as _, &mut server) != 0
-            && server == owner
+        GetNamedPipeServerProcessId(pipe.as_raw_handle() as _, &mut server) != 0 && server == owner
     };
     if !owned {
         return;
@@ -217,7 +177,6 @@ pub fn attach(id: &str, owner: u32) {
     RELAYING.store(true, Ordering::Relaxed);
 }
 
-/// Deliver queued records, then stop sending (helper exit or service session end).
 pub fn finish() {
     RELAYING.store(false, Ordering::Relaxed);
     if let Ok(mut slot) = LOGGER.sender.lock() {
@@ -232,10 +191,6 @@ pub fn finish() {
     }
 }
 
-// Parent side ----------------------------------------------------------------
-
-/// Write what the helper process `helper` sends into the application log,
-/// until it closes the pipe. Any other client is ignored.
 pub fn forward(mut pipe: NamedPipeServer, helper: u32) {
     tokio::spawn(async move {
         if tokio::time::timeout(Duration::from_secs(30), pipe.connect())
@@ -274,7 +229,6 @@ pub fn forward(mut pipe: NamedPipeServer, helper: u32) {
     });
 }
 
-/// What one line from the helper is.
 enum Record {
     Log(log::Level, String),
     Routing(CoreEvent),
@@ -319,9 +273,14 @@ mod tests {
         let start = Instant::now();
         let restart = || "Xray standby restart did not become ready".to_owned();
         assert_eq!(logger.admit(restart(), start), Some(restart()));
-        assert_eq!(logger.admit(restart(), start + Duration::from_secs(1)), None);
-        assert_eq!(logger.admit(restart(), start + Duration::from_secs(2)), None);
-        // Other records still pass while one repeats.
+        assert_eq!(
+            logger.admit(restart(), start + Duration::from_secs(1)),
+            None
+        );
+        assert_eq!(
+            logger.admit(restart(), start + Duration::from_secs(2)),
+            None
+        );
         assert!(logger
             .admit("Routes activated".into(), start + Duration::from_secs(3))
             .is_some());
@@ -360,7 +319,6 @@ mod tests {
         let long = "x".repeat(2000);
         assert_eq!(super::sanitize(&long).len(), super::MAX_LINE);
         assert_eq!(super::sanitize("a\r\nb\tc"), "a  b c");
-        // A multibyte character is never cut in half.
         let cyrillic = "ж".repeat(400);
         let kept = super::sanitize(&cyrillic);
         assert!(kept.len() <= super::MAX_LINE && kept.chars().all(|c| c == 'ж'));

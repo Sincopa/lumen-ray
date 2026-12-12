@@ -1,4 +1,3 @@
-//! IP Helper notifications with no borrowed callback state or logged adapter identities.
 use std::sync::atomic::{AtomicU64, Ordering};
 use windows_sys::Win32::{
     Foundation::HANDLE,
@@ -9,8 +8,6 @@ use windows_sys::Win32::{
 };
 static REVISION: AtomicU64 = AtomicU64::new(0);
 
-/// Only physical adapter addresses are fingerprinted; Lumen's own route events
-/// must not trigger a restart loop. The fingerprint never leaves memory.
 pub fn physical_fingerprint() -> Option<u64> {
     use std::hash::{Hash, Hasher};
     use windows_sys::Win32::Foundation::ERROR_BUFFER_OVERFLOW;
@@ -95,7 +92,6 @@ pub fn physical_fingerprint() -> Option<u64> {
         adapters.sort();
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         adapters.hash(&mut hasher);
-        // Include DHCP DNS changes even if the adapter address stays the same.
         crate::platform::network::system_dns()
             .ok()
             .hash(&mut hasher);

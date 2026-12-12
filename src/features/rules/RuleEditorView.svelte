@@ -33,14 +33,10 @@
 		onSelectProcess: () => void;
 		onSelectServer: () => void;
 		onMatcherChange: (matcher: RuleMatcher) => void;
-		/** New rules start by picking a type. Edits open the form. */
 		step?: 'type' | 'form';
 		onStepChange?: (step: 'type' | 'form') => void;
 		onNameChange?: (name: string) => void;
-		/** Offers the catch-all type. There is at most one. */
 		allowFinal?: boolean;
-		/** Not saved yet. The editor remounts after the pickers, so the step it
-		    opened on cannot tell. */
 		isNew?: boolean;
 	}
 
@@ -102,12 +98,9 @@
 		onStepChange?.('form');
 	}
 
-	// Back from the form returns to the type list only for a new rule. An
-	// existing rule opens on the form, so back leaves the editor.
 	// svelte-ignore state_referenced_locally
 	const startedOnType = isNew;
 
-	// "Добавление домена": the first word is dimmed, the type wraps under it.
 	const titleNoun: Record<RuleMatcher, string> = {
 		domain: 'rules.titleDomain',
 		application: 'rules.titleApplication',
@@ -184,8 +177,6 @@
 
 	function handleSave() {
 		error = '';
-		// Android can keep apps out of the VPN (VpnService), not route them to
-		// another server.
 		const target = isAndroid && matcher === 'application' ? 'direct' : serverId;
 		const result = buildRules(rule, matcher, name, target);
 		if ('issue' in result) {
@@ -302,8 +293,6 @@
 		</div>
 	{/key}
 
-	<!-- The type step has only back (a tap on a kind goes on); the form adds
-	     the check. -->
 	<div class="design-action-bar" class:back-only={step === 'type'}>
 		<IconButton
 			design

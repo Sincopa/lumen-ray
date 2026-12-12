@@ -1,6 +1,3 @@
-//! Android system settings a VPN client needs: Always-on VPN with "Block
-//! connections without VPN" (the kill switch) and battery optimization.
-//! Desktop has neither, so these report that.
 #[cfg(not(target_os = "android"))]
 use crate::domain::errors::BackendError;
 use crate::domain::errors::Result;
@@ -22,7 +19,6 @@ pub async fn open_vpn_settings() -> Result<()> {
     }
 }
 
-/// `true` when Android will not suspend Lumen in Doze.
 #[tauri::command]
 pub async fn get_battery_optimization() -> Result<bool> {
     #[cfg(target_os = "android")]
@@ -47,7 +43,6 @@ pub async fn request_battery_exemption() -> Result<()> {
     }
 }
 
-/// Android back on Home: leave Lumen like Home does, with the VPN still running.
 #[tauri::command]
 pub async fn send_to_background() -> Result<()> {
     #[cfg(target_os = "android")]

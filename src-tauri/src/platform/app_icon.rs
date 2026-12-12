@@ -1,5 +1,3 @@
-//! Windows Shell keeps pinned icons separately from WM_SETICON. Give Explorer
-//! a stable ICO resource and update only shortcuts targeting this executable.
 use crate::domain::errors::{BackendError, Result};
 use std::path::Path;
 use windows::{
@@ -30,7 +28,6 @@ fn wide(path: &Path) -> Vec<u16> {
     path.as_os_str().encode_wide().chain(Some(0)).collect()
 }
 
-/// A PNG-compressed 256px ICO, supported by the Windows Shell since Vista.
 pub fn ico(png: &[u8]) -> Vec<u8> {
     let mut bytes = vec![0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1, 0, 32, 0];
     bytes.extend_from_slice(&(png.len() as u32).to_le_bytes());
@@ -39,8 +36,6 @@ pub fn ico(png: &[u8]) -> Vec<u8> {
     bytes
 }
 
-/// Must run on Tauri's main COM apartment. Failures reach the picker instead
-/// of silently marking an icon as selected when the OS refused it.
 pub fn apply(hwnd: HWND, directory: &Path, id: &str, png: &[u8]) -> Result<()> {
     std::fs::create_dir_all(directory).map_err(|_| failure())?;
     let icon = directory.join(format!("{id}.ico"));
@@ -50,8 +45,6 @@ pub fn apply(hwnd: HWND, directory: &Path, id: &str, png: &[u8]) -> Result<()> {
     }
     let exe = std::env::current_exe().map_err(|_| failure())?;
     set_window_resource(hwnd, &exe, &icon)?;
-    // Shortcuts have their own icon cache. A new variant has its own filename,
-    // so Explorer can invalidate just the changed shortcut, without a cache reset.
     update_shortcuts(&exe, &icon);
     Ok(())
 }
@@ -166,8 +159,6 @@ unsafe fn update_shortcut(path: &Path, exe: &Path, icon: &Path) -> windows::core
 mod tests {
     use super::*;
 
-    /// A hidden fixture window exercises the same Shell property store as the
-    /// taskbar. No installed shortcut or application window is modified.
     #[test]
     fn shell_resource_and_matching_shortcuts_change_to_the_picked_icon() {
         use windows::{

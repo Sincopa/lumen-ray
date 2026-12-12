@@ -51,8 +51,6 @@
 {/if}
 
 <style>
-	/* Figma "swicher": a 48x22 track with an 18px knob, grey on 4% white when
-	   off, white on 12% white when on. */
 	.switch-btn,
 	.switch {
 		position: relative;

@@ -1,9 +1,5 @@
 name: Verify main
 
-# The release script (src-tauri/build/release.sh) runs this on main before it
-# pushes a release tag: the macOS checks cannot run on a Windows machine, and a
-# failure after the tag means a failed release. The jobs are the verify jobs of
-# release.yml; keep the two in step.
 on:
   workflow_dispatch:
 

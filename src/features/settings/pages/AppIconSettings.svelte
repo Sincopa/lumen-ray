@@ -17,7 +17,6 @@
 	);
 	let busy = $state(false);
 	let error = $state('');
-	/** The tile the user just chose springs into place once. */
 	let picked = $state<AppIconId | null>(null);
 
 	async function pick(icon: AppIconId) {
@@ -30,8 +29,6 @@
 	}
 </script>
 
-<!-- Figma "Внешний вид приложения": three 102px tiles a row; the current
-     icon at full strength, the others at half. -->
 <div class="settings-group app-icon-card">
 	<div class="info-row">
 		<span class="info-label">{t('settings.appIcon')}</span>
@@ -69,10 +66,6 @@
 		grid-template-columns: repeat(3, minmax(0, 1fr));
 		gap: 8px;
 	}
-	/* 18px tiles with a 15% white rim drawn over the artwork (Figma: a 1px
-	   inside stroke). The rim is a border, which the browser snaps to a whole
-	   device pixel at any UI scale; a 1px inset shadow thinned out to nothing
-	   under the window zoom. */
 	.icon-tile {
 		position: relative;
 		aspect-ratio: 1;
@@ -106,7 +99,6 @@
 	.icon-tile.current {
 		opacity: 1;
 	}
-	/* A small press-and-settle on the morph spring, like picking an icon on iOS. */
 	.icon-tile.picked {
 		animation: tile-pick 560ms var(--ease-morph);
 	}

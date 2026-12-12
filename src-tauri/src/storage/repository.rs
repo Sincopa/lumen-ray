@@ -24,8 +24,6 @@ pub struct Subscription {
     pub total: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expire: Option<u64>,
-    /// Servers of the last refresh that Lumen cannot run (they turn certificate
-    /// checks off, say). The card shows the count: none disappears silently.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub skipped: u32,
 }
@@ -40,7 +38,6 @@ pub enum RuleMatcher {
     Application,
     Geosite,
     Geoip,
-    /// Catch-all, equivalent to Clash `MATCH`.
     Final,
 }
 
@@ -95,11 +92,6 @@ pub fn normalize_geo_tag(tag: &str, expected_kind: &str) -> Result<String> {
         .to_string())
 }
 
-/// The category that now holds the sites of a tag the database no longer has:
-/// the lists of the previous source (NetworkKeeper/v2ray-rules-ru) and the
-/// upstream ones `geo_compact::OVERSIZED` strips. Xray refuses a whole config
-/// that names a missing category, so saved, imported and preset rules all pass
-/// through here.
 pub fn current_geo_tag(tag: &str, kind: &str) -> Option<&'static str> {
     let tag = tag.to_ascii_lowercase();
     match (kind, tag.as_str()) {
@@ -224,18 +216,14 @@ pub struct Settings {
     pub notify_expiry: bool,
     #[serde(default)]
     pub notify_update: bool,
-    /// The icon picked in Settings > App appearance (see app::app_icon).
     #[serde(default = "default_app_icon")]
     pub app_icon: String,
-    /// Sites that do not open on their path move to the other one on their own
-    /// (see services::auto_routing). Desktop only.
     #[serde(default)]
     pub auto_routing: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            // TUN on macOS needs a privileged helper that does not exist yet.
             network_mode: if cfg!(target_os = "macos") {
                 "proxy"
             } else {
@@ -287,18 +275,10 @@ pub struct Repository {
     pub routing_mode: String,
     #[serde(default)]
     pub settings: Settings,
-    /// Servers whose exit did not answer Discord's voice servers on the last
-    /// connect, mapped to the route Discord voice and streams take instead:
-    /// another server that answered, or `direct`. The rest of Discord keeps the VPN.
     #[serde(default)]
     pub discord_voice_routes: BTreeMap<String, String>,
-    /// Auto servers mapped to the member that answered Lumen's last ping. It
-    /// goes first among the balancer's outbounds: until the balancer has health
-    /// data of its own, Xray sends every connection to the first outbound.
     #[serde(default)]
     pub balancer_leads: BTreeMap<String, String>,
-    /// Values of automatic rules the user removed: automatic routing does not
-    /// add them again.
     #[serde(default)]
     pub auto_routing_ignored: Vec<String>,
     #[serde(default)]
@@ -307,43 +287,25 @@ pub struct Repository {
 pub fn default_blocked_countries() -> Vec<String> {
     vec!["RU".into(), "CN".into(), "BY".into(), "IR".into()]
 }
-/// Programs that may reach the network only through Lumen (Windows; see
-/// platform::kill_switch and platform::kill_switch_guard). The list stays
-/// while the switch is off.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KillSwitch {
     #[serde(default)]
     pub enabled: bool,
-    /// Full paths of the programs' executables. A program with a version in
-    /// its path is kept at its newest version.
     #[serde(default)]
     pub apps: Vec<String>,
-    /// Programs Lumen added because a listed one started them and they are a
-    /// part of it: lower-case path to the listed program's file name.
     #[serde(default)]
     pub origins: BTreeMap<String, String>,
-    /// Lower-case paths the user removed from the list or dismissed: Lumen
-    /// neither adds them again nor suggests them.
     #[serde(default)]
     pub ignored: Vec<String>,
-    /// Lower-case paths of the files the filters Lumen last installed block:
-    /// Lumen may not read the filters themselves. `None` in settings saved
-    /// before Lumen kept it, whose filters name `apps` as they are.
     #[serde(default)]
     pub filtered: Option<Vec<String>>,
-    /// Freeze running processes of listed apps (`NtSuspendProcess`) when the
-    /// VPN is down or its exit country is blocked; resume when valid VPN returns.
     #[serde(default = "default_true")]
     pub freeze_processes: bool,
-    /// Deny execute permission (`icacls`) on listed apps' `.exe` files when
-    /// the VPN is down or its exit country is blocked; restore when valid VPN returns.
     #[serde(default = "default_true")]
     pub block_launch: bool,
-    /// Verify the tunnel exit country via Cloudflare through the tunnel itself.
     #[serde(default = "default_true")]
     pub geo_check: bool,
-    /// ISO 3166-1 alpha-2 country codes that count as "no valid VPN".
     #[serde(default = "default_blocked_countries")]
     pub blocked_countries: Vec<String>,
 }

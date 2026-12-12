@@ -36,14 +36,6 @@ function watchStore<T>(store: Readable<T>) {
 	};
 }
 
-/**
- * Resize the native window to the UI scale and zoom the content to fill it.
- * In the browser only the content zooms.
- *
- * macOS zooms the WebView itself. WebKit there kept the CSS-zoomed viewport at
- * its unzoomed `min(390px, 100vw)` size, so a larger scale grew the window
- * around a UI that stayed 390×700 in its top corner.
- */
 async function applyScale(scale: number) {
 	const w = Math.round(APP_WIDTH * scale);
 	const h = Math.round(APP_HEIGHT * scale);
@@ -51,12 +43,10 @@ async function applyScale(scale: number) {
 	const cssZoom = (value: number) =>
 		root.setProperty('--ui-css-zoom', String(value));
 
-	// The header still places itself next to the native traffic lights by it.
 	root.setProperty('--ui-zoom', String(scale));
 	const nativeZoom = runtime.isTauri && isMac;
 	cssZoom(nativeZoom ? 1 : scale);
 
-	// The Android activity is the screen; only the content zooms.
 	if (runtime.isTauri && !isAndroid) {
 		try {
 			await getCurrentWindow().setSize(new LogicalSize(w, h));
@@ -74,11 +64,6 @@ async function applyScale(scale: number) {
 	}
 }
 
-/**
- * Android back: close what is open, step back to Home, then leave Lumen in the
- * background with the VPN still running. Screens that close on Escape mark the
- * synthetic Escape as handled; nested pages listen for `lumen-back`.
- */
 function handleBack() {
 	const overlay =
 		shell.brightnessOpen ||
@@ -144,13 +129,10 @@ export function installLifecycle() {
 			e.preventDefault();
 		};
 		window.addEventListener('contextmenu', handleContextMenu);
-		// The macOS window loses native wheel and trackpad scrolling of lists.
 		const removeWheelScroll = isMac ? installWheelScroll() : undefined;
 
 		let unlistenNavigate: (() => void) | undefined;
 		let unlistenBack: (() => void) | undefined;
-		// The tile, the notification or Always-on may change the tunnel while
-		// Lumen is in the background, where the WebView does not run.
 		const handleVisible = () => {
 			if (!document.hidden) void connection.refresh();
 		};
@@ -271,12 +253,11 @@ export function installLifecycle() {
 		const read = async () => {
 			const value = await invoke<string | null>('take_import_link');
 			if (disposed || !value) return;
-			// The link only fills the add-profile form; importing still needs a confirm.
 			try {
 				shell.pendingImport = importPreview(value).input;
 				shell.importing = true;
 			} catch {
-				/* Ignore malformed links. */
+				// Ignore invalid deep links without opening the import dialog.
 			}
 		};
 		void listen('import://pending', () => {

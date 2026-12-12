@@ -6,12 +6,10 @@ import { shaderConfig, shaderCenter } from './config';
 import { hex, lerp, smooth } from './math';
 import { createLightScene } from './scene';
 
-/** Owns GPU resources and frame scheduling; Svelte only supplies state changes. */
 export function createBackgroundRenderer(
 	canvas: HTMLCanvasElement,
 	reportTone?: (tone: 'light' | 'dark') => void,
 ) {
-	/** The field is soft light: phone GPUs render it at a fraction of the screen. */
 	const MAX_DPR = isAndroid ? 0.6 : 1.0;
 	const TONE_EVERY = isAndroid ? 90 : 15;
 	const MAX_FPS = 30;
@@ -29,7 +27,6 @@ export function createBackgroundRenderer(
 	let uniforms: Record<string, WebGLUniformLocation> = {};
 	let lost = false;
 
-	// Logo area in CSS pixels of the window (header padding plus the wordmark).
 	const LOGO_AREA = { x: 25, y: 24, w: 64, h: 24 };
 	let backdropTone: 'light' | 'dark' = 'dark';
 	let toneFrame = 0;
@@ -41,7 +38,6 @@ export function createBackgroundRenderer(
 		onBackdropTone?.(tone);
 	}
 
-	/** Averages the brightness under the logo; the gap avoids flicker at the edge. */
 	function sampleBackdropTone() {
 		if (!gl || !onBackdropTone) return;
 		const scale = canvas.width / Math.max(1, canvas.clientWidth);
@@ -79,7 +75,6 @@ export function createBackgroundRenderer(
 	const scene = createLightScene();
 	const { srcData, shapeData, rayData, metaData, rootData } = scene;
 
-	// These settings stay constant for the lifetime of a WebGL program.
 	const staticUniformKeys = [
 		'deformation',
 		'contourThickness',
@@ -222,8 +217,6 @@ export function createBackgroundRenderer(
 			!shaderSettings.enabled
 		)
 			return;
-		// Android already paces frames to 30 (framePacing.ts); the margin keeps
-		// a frame 33.3 ms after the last one from being skipped.
 		if (now - lastFrame < 1000 / MAX_FPS - 4 && !reducedMotion) {
 			frameId = requestAnimationFrame(render);
 			return;
@@ -262,10 +255,8 @@ export function createBackgroundRenderer(
 		gl.uniform4fv(uniforms.uRayMeta, metaData);
 		gl.uniform4fv(uniforms.uRayRoots, rootData);
 
-		// Apply dynamically configured exposure from shaderSettings
 		setFloat('uExposure', config.exposure * (shaderSettings.exposure / 1.6));
 
-		// Parse a target only when its setting changes; keep the same easing.
 		const mixVal = reducedMotion ? 1 : 1 - Math.exp(-dt * 6);
 		for (const key of colorKeys) {
 			const hexValue = shaderSettings[key];
@@ -282,8 +273,6 @@ export function createBackgroundRenderer(
 		}
 
 		gl.drawArrays(gl.TRIANGLES, 0, 3);
-		// Read back right after drawing, about twice a second. readPixels stalls
-		// the GPU pipeline, which phones feel: there it runs every three seconds.
 		if (toneFrame++ % TONE_EVERY === 0) sampleBackdropTone();
 		if (!reducedMotion) frameId = requestAnimationFrame(render);
 	}

@@ -2,28 +2,8 @@ import { cubicOut, quintOut } from 'svelte/easing';
 import type { TransitionConfig } from 'svelte/transition';
 import { isAndroid } from './platform';
 
-/*
- * Shared Svelte transitions. Only transform, opacity and (off Android) a small
- * blur are animated, except `reveal`, which has to animate height. Svelte
- * turns these into Web Animations, so they run on the compositor and survive
- * the main thread mounting the next screen.
- *
- * Motion follows Apple's fluid-interface rules: things that move into place
- * ride a critically damped spring (no overshoot), glass that changes shape a
- * lightly underdamped one, and every enter has a matching exit that plays at
- * the same time instead of the old content vanishing first.
- *
- * Reduced motion keeps a short fade and drops all movement.
- */
-
 export const easeOut = quintOut;
 
-/**
- * Step response of a spring, in Apple's terms: `damping` is the damping
- * ratio (1 = critically damped, no overshoot), `response` the period in
- * seconds. `span` is how many seconds of the spring one transition covers.
- * The same curves are in tokens.css as --ease-smooth and --ease-morph.
- */
 export function spring(damping: number, response: number, span: number) {
 	const omega = (2 * Math.PI) / response;
 	if (damping >= 1) {
@@ -46,12 +26,9 @@ export function spring(damping: number, response: number, span: number) {
 	};
 }
 
-/** --ease-smooth: moves into place and settles, no overshoot. */
 export const smooth = spring(1, 0.32, 0.42);
-/** --ease-morph: glass changing shape; a 2% overshoot. */
 export const springOut = spring(0.78, 0.36, 0.52);
 
-/** A per-frame blur re-rasterizes the element; phone GPUs drop frames on it. */
 function blur(px: number) {
 	return isAndroid ? '' : `filter: blur(${px.toFixed(2)}px);`;
 }
@@ -69,19 +46,10 @@ function fadeOnly(duration = 120): TransitionConfig {
 
 type Direction = { direction?: 'in' | 'out' | 'both' };
 
-/**
- * Entrances ride the spring; exits start at full speed (a spring from rest
- * would hesitate) and fade from the first frame.
- */
 function leaving(options?: Direction) {
 	return options?.direction === 'out';
 }
 
-/**
- * Keeps a leaving element where it is while the next one takes its place in
- * the flow, so both can be on screen together. Offsets are CSS pixels under
- * the UI zoom; the element's offset parent must be its containing block.
- */
 function pinned(node: Element) {
 	const el = node as HTMLElement;
 	return (
@@ -90,11 +58,6 @@ function pinned(node: Element) {
 	);
 }
 
-/**
- * Screen push, entering. 1 = going deeper (comes in from the right), -1 =
- * going back. It slides a short way and fades in early, so the content is
- * readable before it settles.
- */
 export function screen(
 	_node: Element,
 	{ dir = 1, distance = 20, duration = 420, delay = 0 } = {},
@@ -109,10 +72,6 @@ export function screen(
 	};
 }
 
-/**
- * Screen push, leaving: the old screen drifts the other way and fades out
- * quickly underneath the new one. `pin` keeps an in-flow screen in place.
- */
 export function screenOut(
 	node: Element,
 	{ dir = 1, distance = 12, duration = 200, pin = false } = {},
@@ -130,7 +89,6 @@ export function screenOut(
 	};
 }
 
-/** Small lift for bars, notices and inline alerts. */
 export function rise(
 	_node: Element,
 	{ y = 10, duration = 260, delay = 0 } = {},
@@ -147,7 +105,6 @@ export function rise(
 	};
 }
 
-/** Scale-in for menus, badges and checkmarks. Does not start at scale(0). */
 export function pop(
 	_node: Element,
 	{ start = 0.94, duration = 220, delay = 0 } = {},
@@ -164,7 +121,6 @@ export function pop(
 	};
 }
 
-/** Height reveal for expandable sections, with the content fading in late. */
 export function reveal(
 	node: Element,
 	{ duration = 240 } = {},
@@ -187,13 +143,6 @@ export function reveal(
 	};
 }
 
-/*
- * Morph, after iOS: when a glass button turns into another one, its content
- * dissolves through a blur where it stands while the glass changes shape
- * around it, and the new content condenses out of the same blur. The content
- * barely scales; the shape does the moving. `morphIn`/`morphOut` cross-fade
- * content in place; `morphWidth` also opens or closes the space.
- */
 export function morphIn(
 	_node: Element,
 	{ duration = 340, delay = 60 } = {},
@@ -222,7 +171,6 @@ export function morphOut(
 	};
 }
 
-/** A field that unrolls from its leading edge, as a label turns into an input. */
 export function morphGrow(
 	_node: Element,
 	{ duration = 460, delay = 40 } = {},
@@ -245,12 +193,9 @@ export function morphWidth(
 ): TransitionConfig {
 	if (reduced()) return fadeOnly();
 	const width = (node as HTMLElement).offsetWidth;
-	// Padding shrinks too: a border-box cannot get narrower than its padding,
-	// and the leftover would snap shut only when the node is removed.
 	const style = getComputedStyle(node);
 	const paddingLeft = parseFloat(style.paddingLeft);
 	const paddingRight = parseFloat(style.paddingRight);
-	// Closing does not bounce: the overshoot would reopen the gap.
 	const out = leaving(options);
 	return {
 		duration: out ? 260 : duration,
@@ -263,19 +208,6 @@ export function morphWidth(
 	};
 }
 
-/** Fade-out for something that floats over the layout (no pinning needed). */
-export function fadeAway(
-	_node: Element,
-	{ duration = 160 } = {},
-): TransitionConfig {
-	return {
-		duration,
-		easing: cubicOut,
-		css: (t) => `pointer-events: none; opacity: ${t}`,
-	};
-}
-
-/** Quick cross-swap for labels and icons that change in place. */
 export function swap(
 	_node: Element,
 	{ y = 6, duration = 220 } = {},

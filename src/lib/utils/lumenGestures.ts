@@ -3,10 +3,6 @@ export interface GestureOption {
 	weight: number;
 }
 
-/**
- * Picks the next little gesture for an idle face. The choice is weighted, and never
- * repeats the previous gesture back to back, so the character does not look scripted.
- */
 export function pickGesture(
 	options: readonly GestureOption[],
 	random: () => number,
@@ -28,7 +24,6 @@ export function pickGesture(
 	return pool.at(-1)?.name;
 }
 
-/** How many resting breaths pass before the next gesture: usually one or two. */
 export function loopsBeforeGesture(random: () => number): number {
 	const roll = random();
 	return roll < 0.55 ? 1 : roll < 0.88 ? 2 : 3;

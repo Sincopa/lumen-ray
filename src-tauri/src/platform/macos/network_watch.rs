@@ -1,8 +1,6 @@
-//! Interface address polling; getifaddrs is a cheap syscall, no helper process.
 use std::sync::atomic::{AtomicU64, Ordering};
 static REVISION: AtomicU64 = AtomicU64::new(0);
 
-/// Routable addresses of up physical interfaces; link-local and utun are ignored.
 fn physical_addresses() -> Option<Vec<(String, Vec<u8>)>> {
     let mut list = std::ptr::null_mut();
     if unsafe { libc::getifaddrs(&mut list) } != 0 {
@@ -61,13 +59,11 @@ fn hash(addresses: &[(String, Vec<u8>)]) -> u64 {
     hasher.finish()
 }
 
-/// Physical interfaces only: tunnel changes must not trigger a restart loop.
 pub fn physical_fingerprint() -> Option<u64> {
     use std::hash::{Hash, Hasher};
     let addresses = physical_addresses().filter(|list| !list.is_empty())?;
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     hash(&addresses).hash(&mut hasher);
-    // Include DHCP DNS changes even if the interface address stays the same.
     crate::platform::network::system_dns()
         .ok()
         .hash(&mut hasher);

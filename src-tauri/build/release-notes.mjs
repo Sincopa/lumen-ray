@@ -1,11 +1,4 @@
 #!/usr/bin/env node
-// Builds the GitHub release body: a download table with one badge per asset
-// that is actually on the release, plus a checksums/changelog footer.
-//
-//   node src-tauri/build/release-notes.mjs v0.2.14           print the body
-//   node src-tauri/build/release-notes.mjs v0.2.14 --apply   write it to the release
-//
-// Needs an authenticated `gh`. GH_REPO / GITHUB_REPOSITORY pick the repo in CI.
 import { execFileSync } from 'node:child_process';
 import { writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -29,9 +22,7 @@ const repo =
 const release = JSON.parse(gh('release', 'view', tag, '--repo', repo, '--json', 'assets'));
 const sizes = new Map(release.assets.map((a) => [a.name, a.size]));
 
-// Shields.io static badge: "-" and "_" are separators, so they are doubled.
 const shield = (s) => encodeURIComponent(s.replace(/-/g, '--').replace(/_/g, '__'));
-// simple-icons dropped the Windows mark, so it goes in as an inline SVG.
 const windowsLogo =
 	'data:image/svg+xml;base64,' +
 	Buffer.from(
@@ -46,8 +37,6 @@ const download = (file) =>
 	`https://github.com/${repo}/releases/download/${tag}/${encodeURIComponent(file)}`;
 const mb = (bytes) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
-// No version in the file names, so releases/latest/download/<name> links stay
-// valid; releases up to v0.2.18 still have it.
 const asset = (name, legacy) => (sizes.has(legacy) && !sizes.has(name) ? legacy : name);
 
 const obtainium =

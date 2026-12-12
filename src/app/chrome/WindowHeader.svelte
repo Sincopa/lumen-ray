@@ -11,7 +11,6 @@
 		title?: string;
 		showControls?: boolean;
 		darkSurface?: boolean;
-		/** The shader behind the logo is bright, so the logo turns dark. */
 		lightBackdrop?: boolean;
 		showQuickActions?: boolean;
 		isSettingsOpen?: boolean;
@@ -68,7 +67,6 @@
 			</button>
 		{/if}
 
-		<!-- macOS uses the native traffic lights instead; Android has no window. -->
 		{#if showControls && !isMac && isDesktopWindow}
 			<div class="controls-pill">
 				<button
@@ -76,7 +74,6 @@
 					onclick={() => control('minimize')}
 					aria-label={t('common.minimize')}
 				>
-					<!-- Inline, so hover can change the icon's own color. -->
 					<svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true">
 						<path
 							d="M8 14H20"
@@ -129,15 +126,12 @@
 		font-weight: 700;
 		font-size: 24px;
 		line-height: 1;
-		/* Follows the shader under it: light grey on dark, dark grey on bright. */
 		color: #ffffff80;
 		letter-spacing: -1.68px;
 		margin-left: 9px;
 		user-select: none;
 		transition: color 600ms ease;
 	}
-	/* Native traffic lights span x=20..80 and centre at y=36 in window pixels,
-	   unaffected by UI zoom. */
 	.mac {
 		padding-left: calc(92px / var(--ui-zoom, 1) - 16px);
 		margin-top: calc(36px / var(--ui-zoom, 1) - 36px);
@@ -153,8 +147,6 @@
 		align-items: center;
 		gap: 12px;
 	}
-	/* Figma "top main 2": over the bright shader both buttons are 20% black;
-	   "top 1": over the dimmed screens, raised white glass. */
 	.header-circle-btn {
 		display: grid;
 		place-items: center;
@@ -170,7 +162,6 @@
 			box-shadow 160ms ease,
 			transform 160ms var(--ease-spring);
 	}
-	/* Hover changes the icon; nothing appears behind it. */
 	.header-circle-btn img {
 		display: block;
 		opacity: 0.8;
@@ -236,7 +227,6 @@
 		.control-btn:hover {
 			color: #fff;
 		}
-		/* The cross turns red (the app's error tint), as a close should. */
 		.control-btn.close:hover {
 			color: #ff4b5a;
 		}

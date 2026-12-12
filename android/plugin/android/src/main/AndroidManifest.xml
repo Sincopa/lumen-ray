@@ -9,7 +9,6 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
-    <!-- Launchable apps for per-app VPN rules, without QUERY_ALL_PACKAGES. -->
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
@@ -21,8 +20,6 @@
         android:allowBackup="false"
         android:dataExtractionRules="@xml/lumen_data_extraction"
         android:fullBackupContent="false">
-        <!-- Runs before the activity and before Rust: copies the bundled geo
-             databases and unlocks the storage key. -->
         <provider
             android:name="app.lumen.plugin.RuntimeProvider"
             android:authorities="${applicationId}.lumen-runtime"
@@ -68,10 +65,6 @@
             </intent-filter>
         </receiver>
 
-        <!-- The launcher entry: one alias of MainActivity per icon in Settings >
-             App appearance, exactly one enabled (LumenPlugin.setLauncherIcon).
-             android/scripts/init.sh takes the LAUNCHER category off MainActivity
-             itself, so the launcher shows only the enabled alias. -->
         <activity-alias
             android:name="app.lumen.LauncherSilver"
             android:enabled="false"

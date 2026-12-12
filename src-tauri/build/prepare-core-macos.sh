@@ -1,6 +1,4 @@
 #!/bin/sh
-# Builds the universal macOS Xray runtime from pinned official archives and writes its manifest.
-# Set APPLE_SIGNING_IDENTITY to sign it: the bundler seals Resources but never signs Mach-O files there.
 set -eu
 version=26.9.9
 arm_sha=b7cf765d60ccc703853d4218c49a1eacc5bca764543b9540bdeaf45c951afc7d
@@ -31,7 +29,6 @@ fail() { echo "$1" >&2; exit 1; }
 [ "$(sha "$xray_dir/geosite.dat")" = "$geosite_sha" ] || fail 'Integrity verification failed for geosite.dat'
 [ "$(sha "$license")" = "$license_sha" ] || fail 'Integrity verification failed for xray.txt'
 
-# Re-signing changes the hash on every run, so keep a binary this script already signed and recorded.
 if [ -n "$identity" ] && [ -f "$binary" ] && [ -f "$manifest" ] &&
 	grep -q "\"version\": \"$version\"" "$manifest" &&
 	grep -q "\"xray\": \"$(sha "$binary")\"" "$manifest" &&
@@ -66,7 +63,6 @@ if [ -n "$identity" ]; then
 	if [ "$identity" = '-' ]; then
 		codesign --force --options runtime --timestamp=none --sign - "$work/xray"
 	else
-		# Hardened runtime and a secure timestamp are required for notarization.
 		codesign --force --options runtime --timestamp --sign "$identity" "$work/xray"
 	fi
 	codesign --verify --strict "$work/xray"
@@ -90,6 +86,5 @@ cat >"$work/manifest.json" <<EOF
   }
 }
 EOF
-# Rewriting an identical manifest would only force a Rust rebuild.
 cmp -s "$work/manifest.json" "$manifest" || mv -f "$work/manifest.json" "$manifest"
 echo "Verified Xray $version (universal) prepared in $xray_dir."

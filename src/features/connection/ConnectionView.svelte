@@ -31,7 +31,6 @@
 		onSelectServer: () => void;
 		updateVersion?: string | null;
 		updating?: boolean;
-		/** Share of the update downloaded (0-1), null while unknown. */
 		updateProgress?: number | null;
 		onInstallUpdate?: () => void;
 		subscriptionExpired?: boolean;
@@ -55,7 +54,6 @@
 
 	let isConnected = $derived(connectionState === 'connected');
 	let isConnecting = $derived(connectionState === 'connecting');
-	// While a connection is on its way up, the button cancels it.
 	let cancellable = $derived(canCancel(connectionState));
 	let actionLabel = $derived(
 		cancellable
@@ -86,7 +84,6 @@
 	let disabled = $derived(
 		cancellable ? false : busy || (!server && !isConnected),
 	);
-	// A button that turns disabled swallows its own pointerup, so never stay "pressed" through it.
 	$effect(() => {
 		if (disabled) pressed = false;
 	});
@@ -117,7 +114,6 @@
 				{#if subscriptionExpired}
 					<HomeNotice icon="bell" text={t('home.subscriptionExpired')} />
 				{:else if updating}
-					<!-- Figma: the notice turns into a progress bar while it downloads. -->
 					<div
 						class="update-progress"
 						class:indeterminate={updateProgress === null}
@@ -150,7 +146,6 @@
 	{/if}
 
 	<div class="center-container">
-		<!-- Central Lumen Logo Button -->
 		<button
 			class="central-logo-btn"
 			class:connected={isConnected}
@@ -177,12 +172,9 @@
 			<LumenFace status={connectionState} {hovered} {pressed} error={!!error} />
 		</button>
 
-		<!-- Accessible live status for assistive tech -->
 		<span class="sr-only" role="status">{t('home.' + connectionState)}</span>
 
-		<!-- Status and Timer in an absolute slot below button to prevent button displacement -->
 		<div class="status-slot">
-			<!-- "Connecting…", the timer and "Disconnecting…" morph into each other. -->
 			<div class="status-capsule" class:empty={statusKey === 'idle'}>
 				<Morph key={statusKey}>
 					{#if statusKey === 'connecting' || statusKey === 'disconnecting'}
@@ -212,7 +204,6 @@
 		</div>
 	</div>
 
-	<!-- Server card. Hidden while the subscription is expired. -->
 	{#if !subscriptionExpired}
 		<button
 			transition:rise={{ y: 12 }}
@@ -254,7 +245,6 @@
 		min-height: 0;
 	}
 
-	/* Notices sit under the header, centred. */
 	.notice-slot {
 		position: absolute;
 		top: 0;
@@ -266,7 +256,6 @@
 		padding: 0 26.5px;
 	}
 
-	/* The face starts 149px into the 628px content area. */
 	.center-container {
 		position: absolute;
 		top: calc(37.64% - 87.5px);
@@ -308,7 +297,6 @@
 		pointer-events: none;
 	}
 
-	/* Plain text: only the words dissolve into each other. */
 	.status-capsule {
 		display: flex;
 		align-items: center;
@@ -326,7 +314,6 @@
 		text-align: center;
 	}
 
-	/* Figma: a 141x16 capsule holding an 8px track that fills white. */
 	.update-progress {
 		width: 141px;
 		height: 16px;
@@ -362,7 +349,6 @@
 		}
 	}
 
-	/* Connection timer */
 	.timer {
 		display: flex;
 		justify-content: center;
@@ -390,7 +376,6 @@
 		width: 6px;
 	}
 
-	/* Server Selector Card */
 	.server-selector {
 		position: absolute;
 		left: 16px;
@@ -429,7 +414,6 @@
 		height: 32px;
 		border-radius: 50%;
 		overflow: hidden;
-		/* Figma's inside stroke, drawn over the flag. */
 		outline: 1px solid rgba(0, 0, 0, 0.25);
 		outline-offset: -1px;
 	}

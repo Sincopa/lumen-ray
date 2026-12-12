@@ -7,9 +7,7 @@
 		disabled: boolean;
 		success?: boolean;
 		error?: boolean;
-		/** Figma "settings button": the light button for an action worth taking. */
 		primary?: boolean;
-		/** 0-1 while a download runs: a 15% white fill grows under the label. */
 		progress?: number | null;
 	}
 	let {

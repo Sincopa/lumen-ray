@@ -8,7 +8,6 @@
 	import { rise } from '../../lib/motion';
 
 	interface Props {
-		/** The shader under the title is bright, so the title turns dark. */
 		lightBackdrop?: boolean;
 		onClose: () => void;
 	}
@@ -26,7 +25,6 @@
 	}}
 />
 
-<!-- Figma "Яркость": the live shader with the brightness bar under the title. -->
 <div
 	class="brightness-view"
 	class:light-backdrop={lightBackdrop}
@@ -76,7 +74,6 @@
 		padding: 0 16px;
 	}
 
-	/* The back button and the centred title, under the window header. */
 	.page-header {
 		position: absolute;
 		top: 77px;
@@ -120,7 +117,6 @@
 		color: #00000080;
 	}
 
-	/* 340x72, 24px corners: 2% white over 20% black, 18px padding. */
 	.slider-card {
 		position: absolute;
 		top: 152px;
@@ -141,8 +137,6 @@
 		flex: 0 0 32px;
 	}
 
-	/* A 16px bar (6px corners on the left, round on the right) filling with
-	   75% white; the 4x26 thumb rides its end. */
 	.track {
 		position: relative;
 		flex: 1;

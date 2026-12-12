@@ -48,7 +48,6 @@
 		min-width: 0;
 		flex: 1;
 	}
-	/* Keep the disclosure visible beside truncated labels. */
 	.group-chevron {
 		flex-shrink: 0;
 		transition: transform 200ms var(--ease-out);
@@ -56,7 +55,6 @@
 	.group-chevron.open {
 		transform: rotate(180deg);
 	}
-	/* Both labels stay on the same line in narrow windows. */
 	.rule-text {
 		display: flex;
 		align-items: center;

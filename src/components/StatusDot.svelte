@@ -16,7 +16,6 @@
 ></span>
 
 <style>
-	/* Figma: a 15% black inside rim and a 31px glow of the same green. */
 	.status-dot {
 		display: inline-block;
 		border-radius: 50%;

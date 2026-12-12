@@ -1,4 +1,3 @@
-//! Tray menu for the running session. The window handles navigate:settings.
 use std::sync::{
     atomic::{AtomicBool, AtomicU8, Ordering},
     Arc,
@@ -146,7 +145,6 @@ pub fn update_tray_menu(app: &tauri::AppHandle, state: &super::state::AppState) 
     }
 }
 
-/// Tray actions have no command result; publish the catalog the window would get.
 async fn emit_catalog(
     app: &tauri::AppHandle,
     state: &super::state::AppState,
@@ -154,7 +152,6 @@ async fn emit_catalog(
 ) {
     let catalog = match result {
         Ok(catalog) => catalog,
-        // A failed change may have been rolled back: show what is persisted.
         Err(_) => crate::services::catalog_service::snapshot(
             &*state.repository.read().await,
             &*state.latencies.read().await,
@@ -191,7 +188,6 @@ async fn handle_tray_menu_event(
             update_tray_menu(app, state);
         }
         "mode:global" | "mode:rules" => {
-            // Same path as the window: apply to the live connection and notify the UI.
             let mode = id.trim_start_matches("mode:").to_owned();
             let result = crate::commands::catalog::apply_mutation(
                 state,
@@ -209,7 +205,6 @@ async fn handle_tray_menu_event(
             let srv_id = &srv[4..];
             let status = state.snapshot.read().await.status.clone();
             if status == "connected" {
-                // A successful switch persists the selection and notifies the UI.
                 let _ = crate::services::vpn_service::connect_exact(state, app, srv_id.to_string())
                     .await;
             } else {
@@ -234,7 +229,6 @@ pub fn install(app: &tauri::App, state: &Arc<AppState>) -> tauri::Result<()> {
     let mut tray_builder = tauri::tray::TrayIconBuilder::with_id("main-tray")
         .menu(&initial_menu)
         .tooltip("Lumen")
-        // A menu bar item opens its menu on click; the Windows tray icon toggles the window.
         .show_menu_on_left_click(cfg!(target_os = "macos"))
         .on_menu_event(|app, event| {
             let id = event.id().as_ref().to_string();
@@ -278,7 +272,6 @@ pub fn install(app: &tauri::App, state: &Arc<AppState>) -> tauri::Result<()> {
     SHOWN_FACE.store(face_key(connected), Ordering::Release);
     tray_builder = tray_builder
         .icon(face(connected))
-        // The menu bar draws the sad template in its own light or dark color.
         .icon_as_template(cfg!(target_os = "macos") && !connected);
 
     tray_builder.build(app)?;
@@ -287,18 +280,13 @@ pub fn install(app: &tauri::App, state: &Arc<AppState>) -> tauri::Result<()> {
     Ok(())
 }
 
-/// The face shown last, so an unchanged state does not touch the icon.
 static SHOWN_FACE: AtomicU8 = AtomicU8::new(u8::MAX);
-/// Whether the Windows taskbar uses the light theme.
 static LIGHT_TASKBAR: AtomicBool = AtomicBool::new(false);
 
 fn face_key(connected: bool) -> u8 {
     u8::from(connected) | u8::from(LIGHT_TASKBAR.load(Ordering::Acquire)) << 1
 }
 
-/// The tray face: the round Lumen face, smiling and green while the VPN is on,
-/// sad while it is off. The sad face takes the taskbar's own text color (white
-/// on a dark taskbar, black on a light one); the green is deeper on a light one.
 fn face(connected: bool) -> tauri::image::Image<'static> {
     #[cfg(target_os = "macos")]
     {
@@ -317,8 +305,6 @@ fn face(connected: bool) -> tauri::image::Image<'static> {
     }
 }
 
-/// Shows the face for the connection status. Called with every published
-/// connection state and when the taskbar theme changes.
 pub fn show_connection(app: &tauri::AppHandle, connected: bool) {
     let key = face_key(connected);
     if SHOWN_FACE.swap(key, Ordering::AcqRel) == key {
@@ -338,8 +324,6 @@ pub fn show_connection(app: &tauri::AppHandle, connected: bool) {
 #[cfg(windows)]
 const PERSONALIZE: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 
-/// The taskbar follows "Choose your default Windows mode", not the app mode.
-/// Windows without the setting has a dark taskbar.
 #[cfg(windows)]
 fn light_taskbar() -> bool {
     use winreg::{enums::HKEY_CURRENT_USER, RegKey};
@@ -353,8 +337,6 @@ fn light_taskbar() -> bool {
     false
 }
 
-/// Recolors the tray face when the user switches the Windows mode. The thread
-/// sleeps in the registry change notification, so it costs nothing while idle.
 #[cfg(windows)]
 fn watch_taskbar_theme(app: tauri::AppHandle) {
     use windows_sys::Win32::System::Registry::{
@@ -412,7 +394,6 @@ mod tests {
 
     #[test]
     fn face_follows_connection_and_taskbar_theme() {
-        // The pixel at (x, y) of the face for each state.
         let pixel = |connected: bool, light: bool, x: u32, y: u32| {
             LIGHT_TASKBAR.store(light, Ordering::Release);
             let image = face(connected);
@@ -420,21 +401,16 @@ mod tests {
             let at = ((y * image.width() + x) * 4) as usize;
             image.rgba()[at..at + 4].to_vec()
         };
-        // The disc above the eyes.
         let disc = |connected, light| pixel(connected, light, 16, 5);
-        // Off: the taskbar's text color, white on dark and near-black on light.
         assert_eq!(disc(false, false), [0xff, 0xff, 0xff, 0xff]);
         assert_eq!(disc(false, true), [0x1f, 0x1f, 0x1f, 0xff]);
-        // On: the app's success green, deeper on a light taskbar.
         assert_eq!(disc(true, false), [0x86, 0xe1, 0x6f, 0xff]);
         assert_eq!(disc(true, true), [0x4a, 0x9e, 0x3a, 0xff]);
-        // No background: the corners outside the disc are transparent.
         for connected in [false, true] {
             for (x, y) in [(0, 0), (31, 0), (0, 31), (31, 31)] {
                 assert_eq!(pixel(connected, false, x, y)[3], 0, "({x}, {y})");
             }
         }
-        // Each state and theme has its own key, so a change always redraws.
         let keys: std::collections::HashSet<_> = [false, true]
             .into_iter()
             .flat_map(|light| {

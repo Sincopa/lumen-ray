@@ -2,15 +2,8 @@
 	import type { Snippet } from 'svelte';
 	import { morphIn, morphOut } from '../lib/motion';
 
-	/*
-	 * A box that morphs between contents. When `key` changes, the old content
-	 * dissolves through a blur, the new one appears, and the box springs from
-	 * the old size to the new one. Size changes within one content (a ticking
-	 * timer) spring the same way. The parent supplies the shape around it.
-	 */
 	interface Props {
 		key: unknown;
-		/** Where the content sits while the box resizes. */
 		anchor?: 'start' | 'center' | 'end';
 		class?: string;
 		children: Snippet;
@@ -26,8 +19,6 @@
 	let width = $state<number | null>(null);
 	let height = $state<number | null>(null);
 	let ready = $state(false);
-	/** The live layer for each key, including layers that are dissolving.
-	 *  Bookkeeping only: the effect below reruns on `key`, not on this map. */
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity
 	const layers = new Map<unknown, HTMLElement>();
 
@@ -40,7 +31,6 @@
 	function measure(node: HTMLElement, layerKey: unknown) {
 		layers.set(layerKey, node);
 		const observer = new ResizeObserver(() => {
-			// A leaving layer must not pull the box back to its size.
 			if (layerKey === key) fit(node);
 		});
 		observer.observe(node);
@@ -52,9 +42,6 @@
 		};
 	}
 
-	// A key that returns while its layer is still dissolving (Tun, +, Tun in
-	// quick succession) gets that same layer back. Its size has not changed, so
-	// the observer stays quiet and the box kept the other layer's size.
 	$effect(() => {
 		const node = layers.get(key);
 		if (node) fit(node);
@@ -75,7 +62,6 @@
 </span>
 
 <style>
-	/* Layers overlap while one dissolves into the next; the box carries the size. */
 	.morph {
 		position: relative;
 		display: block;

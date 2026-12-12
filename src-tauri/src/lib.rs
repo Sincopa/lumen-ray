@@ -12,7 +12,6 @@ mod tests;
 mod xray;
 use commands::vpn;
 use tauri::Manager;
-// One expansion: each one embeds Info.plist, and macOS rejects a second copy at link time.
 fn context() -> tauri::Context<tauri::Wry> {
     tauri::generate_context!()
 }
@@ -66,7 +65,6 @@ pub fn run_helper_if_requested() -> bool {
         Some("--lumen-clear-kill-switch") | Some("--lumen-unlock-kill-switch") => {
             std::process::exit(platform::kill_switch::clear_through_service())
         }
-        // The service copy in Program Files is not a Lumen installation.
         _ if platform::service::is_service_binary() => return true,
         _ => {}
     }
@@ -137,8 +135,6 @@ pub fn run() {
         app::startup::report(failure);
         std::process::exit(1);
     }
-    // Exercise the shipped UI with a fresh repository, without auto-connect or prewarm.
-    // This is an explicit developer check; ordinary Lumen.exe launches are unchanged.
     let smoke_data = if std::env::args().any(|arg| arg == "--lumen-ui-smoke") {
         match tempfile::tempdir() {
             Ok(directory) => Some(directory),
@@ -159,7 +155,6 @@ pub fn run() {
         }
         app::startup::record("ISOLATED_UI_SMOKE");
     }
-    // Only the newest Lumen copy on this PC runs, and only one at a time.
     #[cfg(windows)]
     if !ui_smoke {
         app::instances::launch_newest(&context.config().identifier);
@@ -174,7 +169,6 @@ pub fn run() {
             app::window::reveal(app);
         }))
         .plugin(tauri_plugin_updater::Builder::new().build());
-    // VPN service, embedded Xray, Keystore and installed apps (android/plugin).
     #[cfg(target_os = "android")]
     let builder = builder.plugin(tauri_plugin_lumen::init());
     let application = builder
@@ -229,7 +223,6 @@ pub fn run() {
             commands::device::send_to_background
         ])
         .setup(move |app| {
-            // Android resources stay inside the APK; RuntimeProvider sets LUMEN_RUNTIME_DIR.
             let resource_dir = app.path().resource_dir().ok();
             let resources = runtime::resolve_from(resource_dir.as_deref())?;
             app::startup::record("RUNTIME_RESOLVED");
@@ -251,7 +244,6 @@ pub fn run() {
             app::startup::record("APPLICATION_DATA_READY");
             #[cfg(target_os = "android")]
             platform::android::install(app.handle());
-            // The Android core is compiled into the APK and never updated apart from it.
             let core_directory = state.data.join("core");
             let active = crate::xray::updater::current(&core_directory);
             if !cfg!(target_os = "android")
@@ -272,9 +264,6 @@ pub fn run() {
                     log::warn!("Updated core unavailable; using verified bundled fallback");
                 }
             } else if !cfg!(target_os = "android") && active != crate::xray::bundle::VERSION {
-                // An application update brought a core at least as new as the one
-                // downloaded earlier. The old choice used to win and kept Lumen on
-                // the older core for good.
                 log::info!(
                     "Bundled Xray {} replaces downloaded {active}",
                     crate::xray::bundle::VERSION
@@ -297,7 +286,6 @@ pub fn run() {
                 services::vpn_service::monitor(state.clone(), app.handle().clone());
                 #[cfg(windows)]
                 commands::kill_switch::watch(state.clone(), app.handle().clone());
-                // Adopts a tunnel Always-on, the tile or boot started before the UI.
                 #[cfg(target_os = "android")]
                 platform::android::watch(state.clone(), app.handle().clone());
                 let startup = state.clone();
@@ -317,8 +305,6 @@ pub fn run() {
                         services::vpn_service::prewarm(&startup).await;
                     }
                 });
-                // New Xray releases are picked up on every launch, once the
-                // connection and the first subscription refresh have had their turn.
                 #[cfg(not(target_os = "android"))]
                 {
                     let updates = state.clone();
@@ -339,8 +325,6 @@ pub fn run() {
                 }
             }
             app::tray::install(app, &state)?;
-            // The window and Dock show the picked icon from the first frame on;
-            // Android keeps its launcher alias by itself.
             #[cfg(not(target_os = "android"))]
             {
                 let icon = state
@@ -372,7 +356,6 @@ pub fn run() {
 
             app.manage(state);
             use tauri_plugin_deep_link::DeepLinkExt;
-            // A link shows the add-profile form even when Lumen starts in the tray.
             let open_link = |handle: &tauri::AppHandle, urls: Vec<tauri::Url>| {
                 let mut queued = false;
                 for url in urls {
@@ -432,17 +415,13 @@ pub fn run() {
     };
     app::startup::record("APPLICATION_INITIALIZED");
     app::startup::watch_frontend(application.handle().clone());
-    // 0 = idle, 1 = cleanup in progress, 2 = safe to exit.
     let exiting = std::sync::Arc::new(std::sync::atomic::AtomicU8::new(0));
     application.run(move |app, event| {
-        // The Dock icon brings back a window hidden to the menu bar.
         #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Reopen { .. } = event {
             app::window::reveal(app);
             return;
         }
-        // Cmd+Q, logout and shutdown terminate through applicationWillTerminate,
-        // which skips ExitRequested. The system proxy must not outlive its listener.
         #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Exit = event {
             if exiting.swap(2, std::sync::atomic::Ordering::SeqCst) != 2 {
@@ -451,10 +430,7 @@ pub fn run() {
                     state
                         .connection_generation
                         .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-                    // A busy session waits on this blocked main thread for menu updates,
-                    // so only an idle one is stopped gracefully.
                     if let Ok(mut session) = state.session.try_lock() {
-                        // The timer needs the runtime's reactor, so it is created inside block_on.
                         tauri::async_runtime::block_on(async {
                             let _ = tokio::time::timeout(
                                 std::time::Duration::from_secs(5),

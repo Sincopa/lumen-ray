@@ -19,14 +19,13 @@
 		input?.focus();
 	}
 
-	/** Fills the field from the clipboard; typing or Ctrl+V still works if it is blocked. */
 	async function paste() {
 		if (busy) return;
 		try {
 			const text = (await navigator.clipboard.readText()).trim();
 			if (text) source = text;
 		} catch {
-			/* Clipboard access refused. */
+			// Leave manual entry available when clipboard access is denied.
 		}
 		input?.focus();
 	}
@@ -79,8 +78,6 @@
 			aria-label={t('subscriptions.addProfile')}
 			tabindex={editing ? -1 : 0}
 		>
-			<!-- Figma "add profile": the paste square and the prompt, as the
-			     editor shows them, so opening it changes nothing in place. -->
 			<span class="paste-glyph" aria-hidden="true">
 				<img src={pasteIcon} alt="" width="34" height="34" />
 			</span>
@@ -162,7 +159,6 @@
 		width: min(100%, 231px);
 	}
 
-	/* Figma "Frame 2147223317": a faint pill that grows once a link is in. */
 	.profile-control.editing {
 		width: min(100%, 236px);
 		background: #ffffff05;
@@ -256,7 +252,6 @@
 		padding: 0;
 		border: 0;
 		border-radius: 16px;
-		/* 5% glass with a light falling from the top. */
 		background: linear-gradient(#ffffff1a, #99999900), #ffffff0d;
 		transition:
 			background-color 160ms ease,
@@ -330,7 +325,6 @@
 		pointer-events: none;
 	}
 
-	/* Until a link is in, the placeholder gets the whole pill, as in the design. */
 	.profile-control:not(.filled) .submit-link {
 		display: none;
 	}

@@ -1,10 +1,4 @@
-/*
- * Styles for the settings screens. Every rule is scoped under .settings-view,
- * so the shared class names (.hint, .wide-btn, ...) cannot leak into other views.
- */
-
 .settings-view {
-	/* Containing block of a page that leaves while the next slides in. */
 	position: relative;
 	display: flex;
 	flex-direction: column;
@@ -36,7 +30,6 @@
 	width: 100%;
 }
 
-/* Back button with the page title centred on the window. */
 .settings-view .page-header {
 	position: sticky;
 	top: 5px;
@@ -47,13 +40,9 @@
 	min-height: 50px;
 	margin-top: 5px;
 }
-/* Pinned to the top of the scroller over the header row. The negative bottom
-   margin takes back its height, its top margin and the page gap, so the header
-   lays out as if the button were not in the flow. */
 .settings-view .circle-back {
 	position: sticky;
 	top: 5px;
-	/* The full-width sticky title is a sibling above this button in DOM order. */
 	z-index: 6;
 	align-self: flex-start;
 	flex-shrink: 0;
@@ -89,7 +78,6 @@
 	text-box-trim: trim-both;
 	text-box-edge: cap alphabetic;
 }
-/* Ellipsis needs overflow clipping, so this title keeps its full line box. */
 .settings-view .page-title {
 	max-width: calc(100% - 112px);
 	line-height: 1.3;
@@ -97,7 +85,6 @@
 	overflow-wrap: anywhere;
 	white-space: normal;
 }
-/* The main page names the screen itself, at full white. */
 .settings-view .page-title.main-title {
 	color: #fff;
 }
@@ -135,7 +122,6 @@
 	color: #feb2b2;
 }
 
-/* Single-choice lists: a white dot marks the current option. */
 .settings-view .choice-group {
 	padding: 0 14px;
 }
@@ -201,7 +187,6 @@
 	}
 }
 
-/* Version card: value row and a wide action button. */
 .settings-view .action-card {
 	gap: 16px;
 	padding: 18px;
@@ -216,7 +201,6 @@
 	gap: 16px;
 	padding: 6px 8px;
 }
-/* Cap-trimmed, so the 6px row padding is measured from the letters. */
 .settings-view .info-label {
 	font-family: var(--font-family-base);
 	font-size: 12px;
@@ -280,13 +264,11 @@
 	color: #86e16f;
 	background: rgba(134, 225, 111, 0.1);
 }
-/* Figma "settings button": white under a 10% veil, rimmed with white light. */
 .settings-view .wide-btn.primary {
 	background: #e6e6e6;
 	box-shadow: inset 0 0 10.3px #fff;
 	color: #161616cc;
 }
-/* While the update downloads the button stays lit and fills from the left. */
 .settings-view .wide-btn.progressing {
 	position: relative;
 	overflow: hidden;
@@ -305,7 +287,6 @@
 	position: relative;
 }
 
-/* A 76x9 track filling light grey, 12px in from the chip's edges. */
 .settings-view .row-progress {
 	display: block;
 	width: 76px;
@@ -403,7 +384,6 @@
 	color: rgba(255, 255, 255, 0.6);
 }
 
-/* The back button keeps its glass; hover lights the arrow up instead. */
 .settings-view .circle-back img {
 	opacity: 0.8;
 	transition: opacity var(--hover-duration) var(--ease-hover);
@@ -422,8 +402,6 @@
 	}
 }
 
-/* Settings > Kill switch > Add a program: the process list fills the window
-   and scrolls on its own under the page title. */
 .settings-view .settings-page.picker-page {
 	flex: 1;
 	min-height: 0;

@@ -1,8 +1,3 @@
-// Package lumencore embeds Xray-core in the Android VPN service.
-//
-// gomobile exposes only strings, ints, bools and interfaces, so every call returns
-// an error text: an empty string means success. The service owns the TUN file
-// descriptor; Xray reads it until Stop and never closes it.
 package lumencore
 
 import (
@@ -22,7 +17,6 @@ import (
 	"github.com/xtls/xray-core/transport/internet"
 )
 
-// Protector keeps an outbound socket off the tunnel (VpnService.protect).
 type Protector interface {
 	Protect(fd int) bool
 }
@@ -32,8 +26,6 @@ var (
 	instance *core.Instance
 	once     sync.Once
 
-	// protectMu is separate from mu: Start holds mu while Xray opens its
-	// inbound listeners, and every new socket calls the protector.
 	protectMu sync.RWMutex
 	protector Protector
 
@@ -42,12 +34,10 @@ var (
 	nextProbe int
 )
 
-// Version reports the embedded Xray-core version.
 func Version() string {
 	return core.Version()
 }
 
-// SetProtector registers the socket protector once; later calls replace the target.
 func SetProtector(p Protector) {
 	protectMu.Lock()
 	protector = p
@@ -69,7 +59,6 @@ func SetProtector(p Protector) {
 	})
 }
 
-// SetMemoryLimit applies the same Go runtime tuning the desktop core process uses.
 func SetMemoryLimit(megabytes int) {
 	debug.SetGCPercent(50)
 	if megabytes > 0 {
@@ -81,8 +70,6 @@ func load(config string) (*core.Config, error) {
 	return serial.LoadJSONConfig(bytes.NewReader([]byte(config)))
 }
 
-// Validate builds the configuration without starting it, like `xray run -test`.
-// assetDir holds geoip.dat and geosite.dat.
 func Validate(config string, assetDir string) string {
 	mu.Lock()
 	defer mu.Unlock()
@@ -99,7 +86,6 @@ func Validate(config string, assetDir string) string {
 	return ""
 }
 
-// Start replaces any running instance. tunFd <= 0 starts without a TUN inbound fd.
 func Start(config string, tunFd int, assetDir string) string {
 	mu.Lock()
 	defer mu.Unlock()
@@ -129,7 +115,6 @@ func Start(config string, tunFd int, assetDir string) string {
 	return ""
 }
 
-// Stop closes the running instance. It is safe to call when nothing runs.
 func Stop() string {
 	mu.Lock()
 	defer mu.Unlock()
@@ -144,9 +129,6 @@ func Stop() string {
 	return ""
 }
 
-// StartProbe runs a short-lived second instance next to the tunnel, for
-// latency checks through its SOCKS inbound. It returns the probe id, or 0 when
-// the configuration did not start.
 func StartProbe(config string, assetDir string) int {
 	_ = os.Setenv(platform.AssetLocation, assetDir)
 	built, err := load(config)
@@ -168,7 +150,6 @@ func StartProbe(config string, assetDir string) int {
 	return nextProbe
 }
 
-// StopProbe closes a probe instance. Unknown ids are ignored.
 func StopProbe(id int) {
 	probeMu.Lock()
 	server := probes[id]
@@ -179,15 +160,12 @@ func StopProbe(id int) {
 	}
 }
 
-// IsRunning reports whether an instance is started.
 func IsRunning() bool {
 	mu.Lock()
 	defer mu.Unlock()
 	return instance != nil && instance.IsRunning()
 }
 
-// QueryStats returns {"up":n,"down":n} summed over proxy outbounds (not direct,
-// block or dns). reset clears the counters after reading.
 func QueryStats(reset bool) string {
 	mu.Lock()
 	server := instance

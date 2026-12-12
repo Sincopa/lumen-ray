@@ -137,7 +137,6 @@ impl SystemProxy {
             Some(string("<local>;localhost;127.*;[::1]")),
         );
         installed.insert("AutoConfigURL".into(), None);
-        // Write-ahead journal is protected because existing PAC URLs may contain credentials.
         use crate::storage::secure::{OsSecretStore, SecretStore};
         let data = serde_json::to_vec(&Journal {
             previous,
@@ -160,7 +159,6 @@ impl SystemProxy {
         }
         Ok(this)
     }
-    /// Local HTTP listener the installed Windows proxy points to.
     pub fn port(&self) -> u16 {
         self.port
     }

@@ -1,10 +1,6 @@
-//! Engine boundary. Backend selection is centralized; an active session owns its engine.
-//! Xray's bundled files and config live in `crate::xray`.
 pub mod dns;
 pub mod xray;
 
-/// Port discovery releases temporary listeners before Xray binds them. All
-/// local core startups share this gate, including background latency probes.
 pub(crate) static CORE_STARTUP: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 use crate::{app::state::AppState, domain::errors::Result, storage::repository::Repository};
@@ -12,13 +8,10 @@ use std::{future::Future, pin::Pin, sync::Arc, time::Instant};
 
 pub type BackendFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T>> + Send + 'a>>;
 
-/// Result of pushing a catalog change into a core that is already running.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LiveRoutingStatus {
     Applied,
-    /// The core is down, or the tunnel mode itself changed. A full connect may proceed.
     NeedsConnect,
-    /// The running core kept its tunnel. The catalog change has to be reverted.
     KeepTunnel,
 }
 
@@ -90,7 +83,6 @@ impl Session {
     pub fn http_port(&self) -> u16 {
         self.backend.metrics_port + 1
     }
-    /// SOCKS inbound that always leaves directly, for automatic routing checks.
     pub fn direct_check_port(&self) -> u16 {
         self.backend.metrics_port + 3
     }
@@ -107,17 +99,14 @@ impl Session {
             false
         }
     }
-    /// Process/task liveness is separate from the end-to-end path verification.
     pub fn failed(&mut self) -> bool {
         xray::failed(&mut self.backend)
     }
-    /// How a stopped core process ended (exit code or signal), for the log.
     pub fn exit_status(&self) -> Option<String> {
         xray::exit_status(&self.backend)
     }
 }
 
-/// The active backend is never inferred from mutable saved settings.
 pub async fn connect(
     state: &Arc<AppState>,
     repo: &Repository,
@@ -126,8 +115,6 @@ pub async fn connect(
 ) -> Result<()> {
     let selected_backend = backend();
     selected_backend.validate(repo, selected)?;
-    // An Xray system-proxy session may switch live on the same local port; the
-    // caller replaces the Windows proxy only when the listener changes.
     #[cfg(any(windows, target_os = "macos"))]
     if repo.settings.network_mode == "tun" {
         if let Some(proxy) = session.system_proxy.as_ref() {

@@ -1,8 +1,3 @@
-//! Single-session elevated worker. Neither paths nor executable arguments are accepted over IPC.
-//!
-//! The session runs either in the Lumen Tunnel service (`super::service`, no
-//! prompt) or, when the service is unavailable, in a one-off helper process
-//! started through UAC.
 use crate::{
     domain::errors::{BackendError, Result},
     storage::repository::Repository,
@@ -45,8 +40,6 @@ struct StartRequest {
     standby: bool,
 }
 
-/// Only verified executable/geo assets are shared across sequential service
-/// sessions. Credentials and generated configurations remain session-local.
 #[derive(Debug, PartialEq, Eq)]
 struct RuntimeKey {
     core_version: String,
@@ -64,7 +57,6 @@ impl RuntimeKey {
 }
 
 pub(super) struct SessionAssets {
-    // Drop children before the protected parent directory.
     data: tempfile::TempDir,
     _directory: super::staging::Directory,
     key: RuntimeKey,
@@ -86,18 +78,14 @@ pub struct Helper {
     pipe: Link,
     standby: bool,
 }
-/// The authenticated pipe to the elevated side of a session.
 enum Link {
-    /// A helper process started through UAC; Lumen owns the pipe.
     Process(NamedPipeServer, ProcessHandle),
-    /// The Lumen Tunnel service; the service owns the pipe.
     Service(NamedPipeClient),
 }
 impl Link {
     fn exited(&self) -> bool {
         match self {
             Link::Process(_, process) => unsafe { WaitForSingleObject(process.0, 0) == 0 },
-            // A session the service ended (or lost with the service) breaks the pipe.
             Link::Service(pipe) => unsafe {
                 let mut available = 0;
                 PeekNamedPipe(
@@ -206,7 +194,6 @@ impl Helper {
         }
     }
     pub async fn stop(&mut self) -> Result<()> {
-        // Reply 1 means the helper removed the default routes before stopping Xray.
         for _ in 0..2 {
             self.pipe.write_u8(0).await.map_err(|_| error())?;
             let reply = tokio::time::timeout(Duration::from_secs(8), self.pipe.read_u8())
@@ -219,7 +206,6 @@ impl Helper {
         }
         Err(error())
     }
-    /// Replace the running core inside this elevated process. Does not prompt again.
     pub async fn reload(&mut self, request: StartTunnel, data: &std::path::Path) -> Result<()> {
         let (geo, geoip, geosite) = crate::xray::geo::snapshot(data)?;
         let envelope = StartRequest {
@@ -317,7 +303,6 @@ fn launch(id: String) -> Result<ProcessHandle> {
     }
 }
 
-// Only the debug smoke test starts a tunnel without standby.
 #[cfg(debug_assertions)]
 pub async fn start(request: StartTunnel, data: &std::path::Path) -> Result<Helper> {
     start_internal(request, data, false).await
@@ -429,9 +414,6 @@ async fn start_internal(
     Ok(Helper { pipe, standby })
 }
 
-/// The tunnel service when it is installed and built from this binary; it needs
-/// no prompt. Installing or updating it asks for administrator permission once.
-/// Without the service, a helper process asks for this session only.
 async fn connect(started_at: Instant) -> Result<Link> {
     use super::service::Opened;
     let mut opened = super::service::open(super::service::KIND_TUNNEL).await;
@@ -444,7 +426,6 @@ async fn connect(started_at: Instant) -> Result<Link> {
                 );
                 opened = super::service::open(super::service::KIND_TUNNEL).await;
             }
-            // The user declined: do not ask a second time for a helper.
             Err(failure) if failure.code == "PERMISSION_DENIED" => return Err(failure),
             Err(failure) => {
                 log::warn!("Tunnel service installation failed: {}", failure.message);
@@ -474,7 +455,6 @@ async fn launch_helper(started_at: Instant) -> Result<Link> {
         .reject_remote_clients(true)
         .create(format!(r"\\.\pipe\lumen-{id}"))
         .map_err(|_| error())?;
-    // The helper's own log arrives here. A tunnel without it still works.
     let log_pipe = ServerOptions::new()
         .first_pipe_instance(true)
         .reject_remote_clients(true)
@@ -572,9 +552,6 @@ fn verify_parent(pid: u32) -> Result<ProcessHandle> {
         Ok(handle)
     }
 }
-/// The client's installation folder while the service runs its session. The
-/// service binary lives apart from Lumen's runtime; every executable taken from
-/// there is checked against the compiled-in hashes before it is staged.
 static RUNTIME_BASE: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
 
 pub(super) fn set_runtime_base(base: Option<std::path::PathBuf>) {
@@ -588,8 +565,6 @@ fn resolve_resources() -> Result<crate::runtime::RuntimePaths> {
     crate::runtime::resolve_from(base.as_deref())
 }
 
-/// Set once by the service: a stop request ends sessions like a closed pipe,
-/// routes first, then Xray.
 static SHUTDOWN: std::sync::OnceLock<tokio::sync::watch::Receiver<bool>> =
     std::sync::OnceLock::new();
 
@@ -638,7 +613,6 @@ async fn serve(id: &str, parent: u32, worker_started: Instant) -> Result<()> {
     serve_session(&mut pipe, worker_started, &mut None).await
 }
 
-/// One tunnel session on an authenticated pipe, in the helper or the service.
 pub(super) async fn serve_session<P: AsyncRead + AsyncWrite + Unpin>(
     pipe: &mut P,
     worker_started: Instant,
@@ -651,12 +625,10 @@ pub(super) async fn serve_session<P: AsyncRead + AsyncWrite + Unpin>(
     let result = async {
         let key = RuntimeKey::from_request(&envelope);
         if assets.as_ref().is_none_or(|assets| assets.key != key) {
-            // A new core or Geo generation gets a fresh protected directory;
-            // the old one is dropped here, after the previous session stopped.
             *assets = Some(SessionAssets::new(key)?);
         }
         let assets = assets.as_mut().ok_or_else(error)?;
-        run_session(pipe, envelope, worker_started, assets).await
+        session::run_session(pipe, envelope, worker_started, assets).await
     }
     .await;
     if let Err(failure) = &result {
@@ -675,625 +647,7 @@ pub(super) async fn serve_session<P: AsyncRead + AsyncWrite + Unpin>(
     result
 }
 
-enum SessionEvent {
-    Command(std::io::Result<u8>),
-    Exited,
-    Sweep,
-    /// The tunnel service is stopping (Windows shutdown or an update).
-    Shutdown,
-}
-
-fn reload_status(result: &Result<()>) -> u8 {
-    match result {
-        Ok(()) => 1,
-        Err(error) if error.code == "TUN_ADAPTER_TIMEOUT" => 2,
-        Err(error) if error.code == "CORE_START_FAILED" => 3,
-        Err(error) if error.code == "ROUTING_CONFLICT" => 4,
-        Err(_) => 5,
-    }
-}
-
-const WINTUN_FAILURE: &str = "Wintun adapter startup failed";
-
-/// Start Xray on a fresh LumenTun. Called only while this helper runs no core,
-/// so a LumenTun that is still registered belongs to a core that is gone: Xray
-/// would open that dead adapter by name and fail with a Wintun error.
-async fn spawn_core(core: &std::path::Path, bytes: &[u8]) -> Result<super::process::CoreProcess> {
-    let cleanup_at = Instant::now();
-    let removed = tokio::task::spawn_blocking(super::network::clear_stale_lumen_adapters)
-        .await
-        .unwrap_or(0);
-    if removed > 0 {
-        log::warn!(
-            "Removed {removed} stale LumenTun adapter(s) before starting Xray ({} ms)",
-            cleanup_at.elapsed().as_millis()
-        );
-    }
-    let spawned = super::process::CoreProcess::spawn(core, bytes).await;
-    if let Err(failure) = &spawned {
-        log::warn!(
-            "Xray could not be launched: {} ({})",
-            failure.code,
-            failure.message
-        );
-    }
-    spawned
-}
-
-/// Remove default routes first. Xray is stopped only after the table confirms
-/// that LumenTun no longer owns them.
-async fn release_then_stop(child: &mut super::process::CoreProcess) {
-    let mut logged = false;
-    loop {
-        let _ = super::network::release_lumen_routes();
-        if super::network::routes_released() {
-            let _ = child.kill().await;
-            return;
-        }
-        if !logged {
-            log::warn!("Waiting to remove tunnel routes before stopping Xray");
-            logged = true;
-        }
-        tokio::time::sleep(Duration::from_millis(200)).await;
-    }
-}
-
-async fn retire(
-    routes: &mut super::network::TunnelRoutes,
-    child: &mut Option<super::process::CoreProcess>,
-) -> bool {
-    if routes.deactivate().is_err() || !super::network::routes_released() {
-        log::warn!("Tunnel routes are still installed; Xray stays running");
-        return false;
-    }
-    if let Some(current) = child.as_mut() {
-        if current.kill().await.is_err() {
-            log::warn!("Xray did not exit after tunnel routes were removed");
-        }
-    }
-    true
-}
-
-async fn wait_for_standby(child: &mut super::process::CoreProcess, port: u16) -> Result<()> {
-    for _ in 0..800 {
-        if child.try_wait().map_err(|_| error())?.is_some() {
-            return Err(BackendError::new(
-                "CORE_START_FAILED",
-                child
-                    .diagnostic_category()
-                    .unwrap_or("Xray exited before the tunnel was ready"),
-            ));
-        }
-        if super::network::tunnel_adapter_ready()
-            && tokio::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port))
-                .await
-                .is_ok()
-        {
-            return Ok(());
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    Err(BackendError::new(
-        "TUN_ADAPTER_TIMEOUT",
-        "Windows did not make the tunnel adapter ready",
-    ))
-}
-
-async fn respawn_standby(
-    child: &mut Option<super::process::CoreProcess>,
-    routes: &mut super::network::TunnelRoutes,
-    core: &std::path::Path,
-    bytes: &[u8],
-    port: u16,
-) {
-    log::warn!("Xray exited; releasing tunnel routes before restart");
-    if routes.deactivate().is_err() || !super::network::routes_released() {
-        log::warn!("Tunnel routes remain after Xray exited");
-        *child = None;
-        return;
-    }
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    match spawn_core(core, bytes).await {
-        Ok(spawned) => {
-            *child = Some(spawned);
-            let ready = match child.as_mut() {
-                Some(running) => wait_for_standby(running, port).await.is_ok(),
-                None => false,
-            };
-            if ready {
-                if let Ok(fresh) = super::network::TunnelRoutes::new() {
-                    *routes = fresh;
-                }
-                log::warn!("Xray restarted in standby without a new elevation");
-            } else if let Some(running) = child.as_mut() {
-                log::warn!("Xray standby restart did not become ready");
-                let _ = running.kill().await;
-                *child = None;
-            }
-        }
-        Err(failure) => {
-            log::warn!("Xray standby restart failed: {}", failure.code);
-            *child = None;
-        }
-    }
-}
-
-/// Xray restarted after it exited while the session was connected. Reinstall the
-/// default routes: the parent still shows a connection, and without them every
-/// application silently left the tunnel until a health check gave up on it.
-fn restore_active_routes(
-    pending: &mut bool,
-    routes: &mut super::network::TunnelRoutes,
-    child: &Option<super::process::CoreProcess>,
-) {
-    if !*pending || child.is_none() {
-        return;
-    }
-    match routes.activate() {
-        Ok(()) => {
-            *pending = false;
-            log::warn!("Tunnel routes restored after the Xray restart");
-        }
-        Err(failure) => {
-            log::warn!(
-                "Tunnel routes were not restored after the Xray restart: {}",
-                failure.code
-            );
-        }
-    }
-}
-
-async fn apply_reload<P: AsyncRead + AsyncWrite + Unpin>(
-    pipe: &mut P,
-    child: &mut Option<super::process::CoreProcess>,
-    routes: &mut super::network::TunnelRoutes,
-    bytes: &mut Vec<u8>,
-    core: &mut std::path::PathBuf,
-    proxy_port: &mut u16,
-    data: &std::path::Path,
-) -> Result<()> {
-    let frame = tokio::time::timeout(Duration::from_secs(15), read_frame(pipe))
-        .await
-        .map_err(|_| error())??;
-    let envelope: StartRequest = serde_json::from_slice(&frame).map_err(|_| error())?;
-    let (geoip, geosite) = tokio::time::timeout(Duration::from_secs(30), async {
-        let ip = read_asset(pipe, crate::xray::geo::MAX_GEOIP_SIZE).await?;
-        let site = read_asset(pipe, crate::xray::geo::MAX_GEOSITE_SIZE).await?;
-        Ok::<_, BackendError>((ip, site))
-    })
-    .await
-    .map_err(|_| error())??;
-    // Build and stage while the running core still carries traffic: the
-    // switch is shorter, and a failure here leaves the old server working.
-    let config = crate::xray::config::build_standby(
-        &envelope.tunnel.repository,
-        &envelope.tunnel.selected,
-        envelope.tunnel.proxy_port,
-        envelope.tunnel.metrics_port,
-    )?;
-    let next = serde_json::to_vec(&config).map_err(|_| error())?;
-    // A server switch keeps the core and geo data this session already staged
-    // and verified in its protected folder. Staging an updated core again
-    // cost a GitHub API request (rate limited), a 16 MB extraction and two
-    // validation runs on every switch.
-    let bundled = if staged_version(core) == Some(envelope.tunnel.core_version.as_str())
-        && core.is_file()
-        && crate::xray::geo::has_snapshot(data, &envelope.geo)
-    {
-        core.clone()
-    } else {
-        stage_core(
-            &envelope.tunnel.core_version,
-            data,
-            envelope.geo,
-            &geoip,
-            &geosite,
-        )
-        .await?
-    };
-    drop((geoip, geosite));
-    if routes.deactivate().is_err() || !super::network::routes_released() {
-        return Err(error());
-    }
-    if let Some(current) = child.as_mut() {
-        current.kill().await.map_err(|_| error())?;
-    }
-    *child = None;
-    // Keep the previous config until the replacement is actually listening.
-    // A failed wait used to leave the new process in place and overwrite the
-    // bytes Sweep would use for the next restart.
-    *child = Some(spawn_core(&bundled, &next).await?);
-    let mut ready = {
-        let running = child.as_mut().ok_or_else(error)?;
-        wait_for_standby(running, envelope.tunnel.proxy_port).await
-    };
-    // Windows can still be tearing down the previous core's adapter when the
-    // new one opens it. Clear it again and retry once on the same elevation.
-    if matches!(&ready, Err(failure) if failure.message == WINTUN_FAILURE) {
-        log::warn!("Xray could not open LumenTun after reload; retrying after adapter cleanup");
-        if let Some(running) = child.as_mut() {
-            let _ = running.kill().await;
-        }
-        *child = None;
-        *child = Some(spawn_core(&bundled, &next).await?);
-        ready = {
-            let running = child.as_mut().ok_or_else(error)?;
-            wait_for_standby(running, envelope.tunnel.proxy_port).await
-        };
-    }
-    if let Err(failure) = ready {
-        if let Some(running) = child.as_mut() {
-            let _ = running.kill().await;
-        }
-        *child = None;
-        return Err(failure);
-    }
-    let fresh = match super::network::TunnelRoutes::new() {
-        Ok(fresh) => fresh,
-        Err(failure) => {
-            if let Some(running) = child.as_mut() {
-                let _ = running.kill().await;
-            }
-            *child = None;
-            return Err(failure);
-        }
-    };
-    *routes = fresh;
-    if !super::network::standby_isolated() {
-        if let Some(running) = child.as_mut() {
-            let _ = running.kill().await;
-        }
-        *child = None;
-        return Err(BackendError::new(
-            "TUN_FAILED",
-            "Prepared tunnel is not isolated from normal networking",
-        ));
-    }
-    *bytes = next;
-    *core = bundled;
-    *proxy_port = envelope.tunnel.proxy_port;
-    Ok(())
-}
-
-/// The version folder a staged core runs from (`<data>/core/<version>/xray.exe`).
-fn staged_version(core: &std::path::Path) -> Option<&str> {
-    core.parent()?.file_name()?.to_str()
-}
-
-/// Stage what the session runs: the bundled Xray and Wintun (checked against the
-/// compiled-in hashes), the trusted geo snapshot, then an updated core if one is
-/// selected (checked against its release digest, validated with that snapshot).
-/// Nothing from the client's runtime folder runs before its hash matched.
-async fn stage_core(
-    version: &str,
-    data: &std::path::Path,
-    geo: crate::xray::geo::GeoDatabaseMetadata,
-    geoip: &[u8],
-    geosite: &[u8],
-) -> Result<std::path::PathBuf> {
-    let runtime = resolve_resources()?;
-    let bundled = crate::xray::bundle::prepare_for_tunnel(&runtime, data)?;
-    if !crate::xray::geo::has_snapshot(data, &geo) {
-        crate::xray::geo::install_trusted_snapshot(data, geo, geoip, geosite)?;
-    }
-    if version == crate::xray::bundle::VERSION {
-        return Ok(bundled);
-    }
-    crate::xray::updater::prepare(version, &data.join("core")).await
-}
-
-async fn run_session<P: AsyncRead + AsyncWrite + Unpin>(
-    mut pipe: &mut P,
-    envelope: StartRequest,
-    worker_started: Instant,
-    assets: &mut SessionAssets,
-) -> Result<()> {
-    let data = assets.data.path();
-    let standby = envelope.standby;
-    let request_ready = worker_started.elapsed().as_millis() as u32;
-    let (geoip, geosite) = tokio::time::timeout(Duration::from_secs(30), async {
-        let ip = read_asset(&mut pipe, crate::xray::geo::MAX_GEOIP_SIZE).await?;
-        let site = read_asset(&mut pipe, crate::xray::geo::MAX_GEOSITE_SIZE).await?;
-        Ok::<_, BackendError>((ip, site))
-    })
-    .await
-    .map_err(|_| error())??;
-    let assets_ready = worker_started.elapsed().as_millis() as u32;
-    let request = envelope.tunnel;
-    let config = if standby {
-        crate::xray::config::build_standby(
-            &request.repository,
-            &request.selected,
-            request.proxy_port,
-            request.metrics_port,
-        )?
-    } else {
-        crate::xray::config::build(
-            &request.repository,
-            &request.selected,
-            request.proxy_port,
-            request.metrics_port,
-            true,
-        )?
-    };
-    let mut bytes = serde_json::to_vec(&config).map_err(|_| error())?;
-    let config_ready = worker_started.elapsed().as_millis() as u32;
-    // The authenticated pipe supplies the Geo snapshot; bundled Geo is not initialized here.
-    let mut core = if let Some(core) = assets.core.as_ref().filter(|core| {
-        staged_version(core) == Some(request.core_version.as_str())
-            && core.is_file()
-            && crate::xray::geo::has_snapshot(data, &envelope.geo)
-    }) {
-        log::info!("Reusing protected core and Geo assets from the previous session");
-        core.clone()
-    } else {
-        let core = stage_core(&request.core_version, data, envelope.geo, &geoip, &geosite).await?;
-        assets.core = Some(core.clone());
-        core
-    };
-    // ~17 MB that would otherwise stay in the service for the whole session.
-    drop((geoip, geosite));
-    let core_ready = worker_started.elapsed().as_millis() as u32;
-    let geo_ready = core_ready;
-    for _ in 0..10 {
-        if super::network::release_lumen_routes().is_ok() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    if !super::network::routes_released() {
-        log::warn!("Leftover LumenTun routes were still installed at helper start");
-    }
-    let mut child = spawn_core(&core, &bytes).await?;
-    let xray_spawned = worker_started.elapsed().as_millis() as u32;
-    // A closed pipe, including a parent crash, removes routes before Xray exits.
-    let mut ready = false;
-    let mut routes = None;
-    let mut proxy_port = request.proxy_port;
-    let attempts = if standby { 800 } else { 400 };
-    let mut remaining = attempts;
-    let mut adapter_retried = false;
-    while remaining > 0 {
-        remaining -= 1;
-        if child.try_wait().map_err(|_| error())?.is_some() {
-            let message = child
-                .diagnostic_category()
-                .unwrap_or("Xray exited before the tunnel was ready");
-            tokio::time::sleep(Duration::from_millis(20)).await;
-            release_then_stop(&mut child).await;
-            // Windows can still be tearing down a dead LumenTun when Xray opens
-            // it. Clear it again and retry once without a new elevation.
-            if message == WINTUN_FAILURE && !adapter_retried {
-                log::warn!("Xray could not open LumenTun; retrying after adapter cleanup");
-                adapter_retried = true;
-                remaining = attempts;
-                child = spawn_core(&core, &bytes).await?;
-                continue;
-            }
-            return Err(BackendError::new("CORE_START_FAILED", message));
-        }
-        let network_ready = if standby {
-            // Xray configures both IP families before opening the SOCKS listener.
-            // Do not race its interface setup by changing metrics as soon as the
-            // IPv4 adapter appears: Xray can still overwrite them afterwards.
-            if super::network::tunnel_adapter_ready()
-                && tokio::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, proxy_port))
-                    .await
-                    .is_ok()
-            {
-                if routes.is_none() {
-                    match super::network::TunnelRoutes::new() {
-                        Ok(created) => routes = Some(created),
-                        Err(failure) => {
-                            release_then_stop(&mut child).await;
-                            return Err(failure);
-                        }
-                    }
-                }
-                true
-            } else {
-                false
-            }
-        } else {
-            super::network::tunnel_ready() && super::network::verify_tunnel_routes().is_ok()
-        };
-        if network_ready {
-            ready = true;
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    if !ready {
-        // Which half was missing tells a Wintun problem from a core that never
-        // opened its local port.
-        let port_open = tokio::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, proxy_port))
-            .await
-            .is_ok();
-        log::warn!(
-            "LumenTun was not ready after {} ms (adapter up: {}, core port open: {})",
-            worker_started.elapsed().as_millis(),
-            super::network::tunnel_adapter_ready(),
-            port_open
-        );
-        if !standby && super::network::tunnel_ready() {
-            if let Err(failure) = super::network::verify_tunnel_routes() {
-                release_then_stop(&mut child).await;
-                return Err(failure);
-            }
-        }
-        release_then_stop(&mut child).await;
-        return Err(BackendError::new(
-            "TUN_ADAPTER_TIMEOUT",
-            "Windows did not make the tunnel adapter ready",
-        ));
-    }
-    if standby && !super::network::standby_isolated() {
-        release_then_stop(&mut child).await;
-        return Err(BackendError::new(
-            "TUN_FAILED",
-            "Prepared tunnel is not isolated from normal networking",
-        ));
-    }
-    let routes_ready = worker_started.elapsed().as_millis() as u32;
-    pipe.write_u8(1).await.map_err(|_| error())?;
-    for stage in [
-        request_ready,
-        assets_ready,
-        config_ready,
-        core_ready,
-        geo_ready,
-        xray_spawned,
-        routes_ready,
-    ] {
-        pipe.write_u32(stage).await.map_err(|_| error())?;
-    }
-    if standby {
-        let routes = routes.as_mut().ok_or_else(error)?;
-        let data_path = data.to_path_buf();
-        let mut child = Some(child);
-        // Set when Xray dies while the routes are installed (a connected session).
-        let mut restore_routes = false;
-        loop {
-            let event = if let Some(running) = child.as_mut() {
-                tokio::select! {
-                    command = pipe.read_u8() => SessionEvent::Command(command),
-                    _ = running.wait() => SessionEvent::Exited,
-                    _ = shutdown_requested() => SessionEvent::Shutdown,
-                }
-            } else {
-                tokio::select! {
-                    command = pipe.read_u8() => SessionEvent::Command(command),
-                    _ = tokio::time::sleep(Duration::from_millis(200)) => SessionEvent::Sweep,
-                    _ = shutdown_requested() => SessionEvent::Shutdown,
-                }
-            };
-            match event {
-                SessionEvent::Exited => {
-                    restore_routes |= routes.is_active();
-                    respawn_standby(&mut child, routes, &core, &bytes, proxy_port).await;
-                    restore_active_routes(&mut restore_routes, routes, &child);
-                }
-                SessionEvent::Sweep => {
-                    if routes.deactivate().is_ok() && super::network::routes_released() {
-                        respawn_standby(&mut child, routes, &core, &bytes, proxy_port).await;
-                        restore_active_routes(&mut restore_routes, routes, &child);
-                    }
-                }
-                SessionEvent::Command(Ok(1)) => {
-                    restore_routes = false;
-                    let mut result = routes.activate();
-                    for _ in 0..8 {
-                        if !matches!(&result, Err(error) if error.code == "TUN_FAILED") {
-                            break;
-                        }
-                        tokio::time::sleep(Duration::from_millis(25)).await;
-                        result = routes.activate();
-                    }
-                    match &result {
-                        Ok(()) => log::info!("Routes activated"),
-                        Err(failure) => log::warn!(
-                            "Route activation failed: {} ({})",
-                            failure.code,
-                            failure.message
-                        ),
-                    }
-                    let (code, detail) = match result {
-                        Ok(()) => (1, None),
-                        Err(failure) if failure.code == "ROUTING_CONFLICT" => {
-                            (4, Some(failure.message))
-                        }
-                        Err(failure) if failure.code == "TUN_FAILED" => (5, None),
-                        Err(_) => (0, None),
-                    };
-                    pipe.write_u8(code).await.map_err(|_| error())?;
-                    if let Some(detail) = detail {
-                        write_frame(&mut pipe, detail.as_bytes()).await?;
-                    }
-                }
-                SessionEvent::Command(Ok(2)) => {
-                    restore_routes = false;
-                    let ok = routes.deactivate().is_ok() && super::network::routes_released();
-                    if ok {
-                        log::info!("Routes released");
-                    } else {
-                        log::warn!("Routes could not be released");
-                    }
-                    pipe.write_u8(if ok { 1 } else { 0 })
-                        .await
-                        .map_err(|_| error())?;
-                }
-                SessionEvent::Command(Ok(3)) => {
-                    restore_routes = false;
-                    let reload_at = Instant::now();
-                    log::info!("Reloading the tunnel core");
-                    let result = apply_reload(
-                        pipe,
-                        &mut child,
-                        routes,
-                        &mut bytes,
-                        &mut core,
-                        &mut proxy_port,
-                        &data_path,
-                    )
-                    .await;
-                    let code = reload_status(&result);
-                    if let Err(failure) = &result {
-                        log::warn!(
-                            "engine=xray helper reload failed: {} ({})",
-                            failure.code,
-                            failure.message
-                        );
-                    } else {
-                        log::info!(
-                            "Tunnel core reloaded in {} ms",
-                            reload_at.elapsed().as_millis()
-                        );
-                    }
-                    pipe.write_u8(code).await.map_err(|_| error())?;
-                }
-                SessionEvent::Command(Ok(0)) => {
-                    log::info!("Stop requested");
-                    if retire(routes, &mut child).await {
-                        pipe.write_u8(1).await.map_err(|_| error())?;
-                        break;
-                    }
-                    pipe.write_u8(0).await.map_err(|_| error())?;
-                }
-                SessionEvent::Command(Ok(command)) => {
-                    log::warn!("Unknown command {command}");
-                    pipe.write_u8(0).await.map_err(|_| error())?;
-                }
-                SessionEvent::Shutdown => {
-                    log::info!("Tunnel service is stopping; releasing routes");
-                    for _ in 0..25 {
-                        if retire(routes, &mut child).await {
-                            break;
-                        }
-                        tokio::time::sleep(Duration::from_millis(200)).await;
-                    }
-                    break;
-                }
-                SessionEvent::Command(Err(_)) => {
-                    log::info!("Lumen closed the helper pipe; releasing routes");
-                    while !retire(routes, &mut child).await {
-                        tokio::time::sleep(Duration::from_millis(200)).await;
-                    }
-                    break;
-                }
-            }
-        }
-    } else {
-        tokio::select! {
-            _ = pipe.read_u8() => {}
-            _ = child.wait() => {}
-            _ = shutdown_requested() => {}
-        }
-        release_then_stop(&mut child).await;
-        let _ = pipe.write_u8(1).await;
-    }
-    Ok(())
-}
-
+mod session;
 #[cfg(test)]
 mod runtime_cache_tests {
     use super::*;

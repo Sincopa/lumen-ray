@@ -21,9 +21,7 @@
 
 	interface Props {
 		selectedProcess?: string | string[];
-		/** `path` picks executables by full path (the kill switch), not by name. */
 		selectBy?: 'name' | 'path';
-		/** Programs that cannot be picked are left out of the list. */
 		hide?: (process: ProcessItem) => boolean;
 		onSelect: (processNames: string[]) => void;
 		onCancel: () => void;
@@ -88,7 +86,6 @@
 	);
 	onMount(() => {
 		let disposed = false;
-		// Android lists apps without icons first, then fills them in batches.
 		async function loadIcons(items: ProcessItem[]) {
 			for (let start = 0; start < items.length; start += 48) {
 				const names = items.slice(start, start + 48).map((item) => item.name);
@@ -133,7 +130,6 @@
 
 	const normalizedQuery = $derived(searchQuery.toLowerCase());
 	const selectedNames = $derived(new Set(selected));
-	// A macOS app is saved as its bundle folder so its helper processes match too.
 	function processKey(process: ProcessItem) {
 		if (selectBy === 'path') return process.detail;
 		return process.id.endsWith('.app/') ? process.id : process.name;
@@ -147,7 +143,6 @@
 		),
 	);
 
-	// "Select all" covers the rows the search shows.
 	const allShownSelected = $derived(
 		filteredProcesses.length > 0 &&
 			filteredProcesses.every((p) => selectedNames.has(processKey(p))),
@@ -213,7 +208,6 @@
 	class="process-picker-view"
 	aria-label={t('rules.selectProcess') || 'Выбор процесса'}
 >
-	<!-- Blocking every running program is never what a path list is for. -->
 	{#if filteredProcesses.length > 1 && selectBy === 'name'}
 		<div class="select-all-row">
 			<button
@@ -228,7 +222,6 @@
 		</div>
 	{/if}
 
-	<!-- Processes List -->
 	<div class="process-list" role="list">
 		{#if isAndroid}
 			<p class="android-hint">{t('settings.appsHint')}</p>
@@ -252,7 +245,6 @@
 						{/if}
 					</div>
 					<div class="process-info">
-						<!-- Android: the app label is the title, the package the detail. -->
 						<span
 							class="process-name"
 							use:tooltip={isAndroid ? item.detail : item.name}
@@ -277,10 +269,8 @@
 		{/each}
 	</div>
 
-	<!-- Bottom Navigation / Search Bar -->
 	<div class="bottom-container">
 		<div class="bottom-wrapper">
-			<!-- Screen 15: Standard 3-button bottom bar -->
 			<div class="standard-bar" class:bar-hidden={searchMode}>
 				<IconButton
 					design
@@ -309,7 +299,6 @@
 				/>
 			</div>
 
-			<!-- Screen 16: Expanded Search bar pill from center outward -->
 			<div
 				class="search-pill"
 				class:search-open={searchMode && !searchClosing}
@@ -352,7 +341,6 @@
 		position: relative;
 	}
 
-	/* Figma: a 28px row at y=72, its knob 20px from the right, 16px above the list. */
 	.select-all-row {
 		display: flex;
 		justify-content: flex-end;
@@ -488,7 +476,6 @@
 		padding-left: 8px;
 	}
 
-	/* Glass well with a white knob when selected. */
 	.round-indicator {
 		display: grid;
 		place-items: center;
@@ -507,7 +494,6 @@
 		border-radius: 50%;
 		background: #fff;
 		box-shadow: 0 2px 7.7px #00000040;
-		/* Grows out of the well rather than out of nothing. */
 		opacity: 0;
 		transform: scale(0.4);
 		transition:
@@ -574,7 +560,6 @@
 		pointer-events: none;
 	}
 
-	/* Search bar pill (Screen 16): animates width from center outward (50px -> 100%) and back */
 	.search-pill {
 		position: absolute;
 		top: 0;
@@ -621,7 +606,6 @@
 			opacity 200ms ease 60ms;
 	}
 
-	/* Full 28px box: the glyph has built-in padding, like the other design icons. */
 	.search-pill-icon {
 		width: 28px;
 		height: 28px;

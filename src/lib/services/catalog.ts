@@ -19,7 +19,6 @@ export interface Subscription {
 	daysRemaining?: number | string;
 	traffic?: string;
 	updatedMinutesAgo?: number;
-	/** Servers of the last refresh Lumen cannot run. */
 	skipped?: number;
 }
 
@@ -36,7 +35,6 @@ export interface Rule {
 	presetId?: string;
 }
 
-/** Replace one built-in preset and keep every other rule, in routing order. */
 export function mergePreset(rules: readonly Rule[], presetId: string): Rule[] {
 	const targetServer = 'subscription';
 	let rulesToCreate: Array<{
@@ -44,7 +42,6 @@ export function mergePreset(rules: readonly Rule[], presetId: string): Rule[] {
 		name: string;
 		serverId: string;
 	}>;
-	// Mirrors catalog_service::generate_preset_rules.
 	const russian: typeof rulesToCreate = [
 		{ matcher: 'geoip', name: 'private', serverId: 'direct' },
 		{ matcher: 'geosite', name: 'category-ru', serverId: 'direct' },
@@ -78,7 +75,6 @@ export function mergePreset(rules: readonly Rule[], presetId: string): Rule[] {
 		throw new ServiceError('invalidRule');
 	}
 	if (presetId === 'russia-optimized' || presetId === 'bypass-blocking') {
-		// Whole services, not only their blocked hosts.
 		rulesToCreate.push(
 			{ matcher: 'geosite', name: 'youtube', serverId: targetServer },
 			{ matcher: 'geosite', name: 'discord', serverId: targetServer },
@@ -106,10 +102,6 @@ export function orderedRules(rules: readonly Rule[]): Rule[] {
 			'bypass-blocking',
 			'russia-direct',
 		].includes(r.presetId ?? '');
-		// Mirrors catalog_service::ordered_rules: VPN-bound applications match every
-		// destination, so they follow the presets and Russian services stay direct.
-		// A preset application (Discord) is the exception: it only talks to blocked
-		// services and its voice servers are bare addresses.
 		const vpnApplication =
 			r.matcher === 'application' &&
 			r.serverId !== 'direct' &&
@@ -134,8 +126,6 @@ export function orderedRules(rules: readonly Rule[]): Rule[] {
 										: r.serverId !== 'direct'
 											? 5
 											: 6;
-		// Rules from automatic routing follow the user's and the subscription's
-		// own rules within their rank, and precede the built-in lists.
 		const automatic = r.presetId === 'auto' ? 1 : 0;
 		return [rank, automatic, builtin ? r.id : ''];
 	};
@@ -338,7 +328,7 @@ export function validateSubscription(input: string): void {
 			return;
 		}
 	} catch {
-		/* Try an encoded list of links or multiline plain keys. */
+		// Try a list of links when the input is not a single URL.
 	}
 
 	const lines = sanitized
@@ -383,7 +373,7 @@ export function validateSubscription(input: string): void {
 			return;
 		}
 	} catch {
-		/* Invalid input is reported without retaining credentials. */
+		// Report malformed Base64 as an invalid subscription.
 	}
 
 	throw new ServiceError('invalidSubscription');
@@ -459,7 +449,6 @@ export class CatalogService {
 	}
 
 	private get serversById(): ReadonlyMap<string, Server> {
-		// Reuse the index when only rules, selection or subscription metadata change.
 		if (this.indexedServers !== this.current.servers) {
 			this.serverIndex = new Map(
 				this.current.servers.map((server) => [server.id, server]),
@@ -543,7 +532,6 @@ export class CatalogService {
 		}
 
 		const id = crypto.randomUUID();
-		// Only demo metadata is retained. Never persist subscription credentials in WebView storage.
 		const server: Server = {
 			id: `${id}-fi`,
 			subscriptionId: id,
@@ -714,7 +702,6 @@ export class CatalogService {
 		this.saveRules([rule]);
 	}
 
-	/** Validate the entire batch, then persist and publish it once. */
 	saveRules(rules: readonly Rule[]) {
 		if (rules.length === 0) return;
 		const updates = new Map<string, Rule>();

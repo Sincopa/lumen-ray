@@ -1,9 +1,4 @@
 <script lang="ts">
-	/**
-	 * Digit strips, not NumberFlow. NumberFlow kept composited CSS animations
-	 * that WebView2 never freed, and the connection clock leaked several MB a second.
-	 * Each digit is a 0-9 strip moved with a transform. Nothing is allocated per tick.
-	 */
 	let { value, minDigits = 1 }: { value: number; minDigits?: number } =
 		$props();
 
@@ -38,7 +33,6 @@
 		white-space: nowrap;
 	}
 
-	/* Real text gives the width, the baseline and the accessible value. */
 	.ghost {
 		color: transparent;
 	}

@@ -113,7 +113,6 @@
 </DesignOverlay>
 
 <style>
-	/* Figma "profile share": left-aligned copy, the link field 183px below it. */
 	.share-content {
 		display: flex;
 		flex-direction: column;
@@ -178,7 +177,6 @@
 		padding: 0;
 		border: 0;
 		border-radius: 16px;
-		/* 5% glass with a light falling from the top. */
 		background: linear-gradient(#ffffff1a, #99999900), #ffffff0d;
 		color: #fff;
 		transition:

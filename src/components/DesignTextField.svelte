@@ -31,11 +31,8 @@
 	let input = $state<HTMLInputElement>();
 	let focused = $state(false);
 	const filled = $derived(!!value);
-	// Figma "txt select": an empty field without a prefix shows only its label,
-	// centred at 14px; focus or a value lifts it into the 12px caption.
 	const prompt = $derived(!prefix && !filled && !focused);
 
-	// The prefix and the paddings around the input focus it too.
 	function focusInput(event: PointerEvent) {
 		const target = event.target as HTMLElement;
 		if (target === input || target.closest('button')) return;
@@ -44,7 +41,6 @@
 	}
 </script>
 
-<!-- Figma Component 58: the label sits inside the pill, above the value. -->
 <div
 	class="design-field"
 	class:filled
@@ -75,7 +71,6 @@
 			/>
 		</div>
 	</div>
-	<!-- Stays in the layout and fades with the value, like Smart Animate. -->
 	<button
 		type="button"
 		class="clear-btn"
@@ -101,7 +96,6 @@
 		min-height: 60px;
 		padding: 0 14px 0 24px;
 		border-radius: 24px;
-		/* 2% white empty. */
 		background-color: var(--design-panel);
 		-webkit-backdrop-filter: blur(25px);
 		backdrop-filter: blur(25px);
@@ -109,11 +103,9 @@
 		cursor: text;
 		transition: background-color var(--field-duration) var(--ease-field);
 	}
-	/* Figma stacks 5% white over 20% black; one color keeps it animatable. */
 	.design-field.filled {
 		background-color: rgba(53, 53, 53, 0.24);
 	}
-	/* The same black base under a 12% red tint. */
 	.design-field.invalid {
 		background-color: rgba(104, 44, 42, 0.3);
 	}
@@ -171,7 +163,6 @@
 		letter-spacing: -0.28px;
 		user-select: none;
 	}
-	/* Full height, so a click anywhere below the label lands in the input. */
 	.text-input {
 		flex: 1;
 		min-width: 0;

@@ -95,7 +95,6 @@
 		alert={customInvalid}
 	/>
 {/if}
-<!-- Android always tunnels, so the setting always applies there. -->
 <SettingHint
 	text={supportsTun && !isAndroid ? t('settings.dnsTunOnly') : undefined}
 />

@@ -20,7 +20,6 @@ fn crypt(input: &[u8], encrypt: bool) -> Result<Vec<u8>> {
         cbData: 0,
         pbData: std::ptr::null_mut(),
     };
-    // DPAPI binds ciphertext to the current Windows user's credentials. No application key is persisted.
     let ok = unsafe {
         if encrypt {
             CryptProtectData(
@@ -57,8 +56,6 @@ fn crypt(input: &[u8], encrypt: bool) -> Result<Vec<u8>> {
     }
     Ok(bytes)
 }
-/// AES-256-GCM with a random key in the login Keychain (macOS) or sealed by the
-/// Android Keystore (android/plugin RuntimeProvider). Blob: version, nonce, ciphertext.
 #[cfg(any(target_os = "macos", target_os = "android"))]
 mod keychain {
     use super::{BackendError, Result};
@@ -83,19 +80,17 @@ mod keychain {
     fn random(buffer: &mut [u8]) -> Result<()> {
         getrandom::getrandom(buffer).map_err(|_| failed("Android could not generate random data"))
     }
-    /// The Keystore creates the key before Rust starts, so there is nothing to create here.
     #[cfg(all(target_os = "android", not(test)))]
     fn load(_create: bool) -> Result<Zeroizing<[u8; 32]>> {
         crate::platform::android::storage_key()
             .ok_or_else(|| failed("Android Keystore could not provide the Lumen key"))
     }
-    /// Only sealing creates a key, so a reset keychain cannot replace the key of existing data.
     #[cfg(all(target_os = "macos", not(test)))]
     fn load(create: bool) -> Result<Zeroizing<[u8; 32]>> {
         use security_framework::passwords::{get_generic_password, set_generic_password};
         const SERVICE: &str = "app.lumen.desktop";
         const ACCOUNT: &str = "storage-key";
-        const NOT_FOUND: i32 = -25300; // errSecItemNotFound
+        const NOT_FOUND: i32 = -25300;
         let mut key = Zeroizing::new([0u8; 32]);
         match get_generic_password(SERVICE, ACCOUNT) {
             Ok(stored) => {
@@ -124,7 +119,6 @@ mod keychain {
         Ok(key)
     }
     fn cipher(create: bool) -> Result<Aes256Gcm> {
-        // One lock: concurrent first uses must not each create a different key.
         let mut cached = KEY
             .lock()
             .map_err(|_| failed("macOS Keychain could not provide the Lumen key"))?;

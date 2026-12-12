@@ -1,23 +1,17 @@
 :root {
-	/* Sizes. App.svelte overwrites these from src/lib/constants/app.ts. */
 	--app-width: 390px;
 	--app-height: 700px;
 
 	--design-glass: rgba(0, 0, 0, 0.2);
-	/* Same glass pills over the dimmed (#070707f2) screens. */
 	--design-glass-dark: #ffffff05;
 	--design-panel: rgba(255, 255, 255, 0.02);
 	--design-panel-open: rgba(255, 255, 255, 0.05);
-	/* Raised glass: a 5% pill with a hairline edge and a soft inner glow.
-	   Figma strokes sit inside and stay out of layout, hence inset shadows. */
 	--design-glass-raised: rgba(255, 255, 255, 0.05);
 	--design-edge: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
 	--design-glow: inset 0 0 21.7px rgba(255, 255, 255, 0.05);
-	/* Light actions (Tun, confirm): white under a 15% black veil, white rim and glow. */
 	--design-light: #d9d9d9;
 	--design-light-rim: inset 0 0 0 1px #fff, inset 0 0 10.3px #fff;
 	--design-header-height: 66px;
-	/* Figma "top buttons tun": the profile and buttons pills of the tabs. */
 	--design-tab-header-height: 44px;
 	--design-row-height: 56px;
 	--nav-inset: clamp(16px, 8.205vw, 32px);
@@ -26,26 +20,18 @@
 	--nav-height: 58px;
 	--ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 
-	/* Colors */
 	--color-surface: rgba(0, 0, 0, 0.2);
 	--color-text-primary: #ffffff;
 	--color-success: #86e16f;
 
-	/* Typography */
 	--font-family-base:
 		'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 
-	/* Radii */
 	--radius-window: 24px;
 	--radius-window-bottom: 48px;
 
-	/* Motion */
 	--ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
 	--ease-soft: cubic-bezier(0.4, 0, 0.2, 1);
-	/* Springs, as Apple tunes them (damping ratio, response). Both match the
-	   curves in motion.ts. Smooth: critically damped (1.0, 0.32 s), no
-	   overshoot, for anything that moves into place. Morph: (0.78, 0.36 s),
-	   a 2% overshoot, for glass shapes that change size, as on iOS. */
 	--ease-smooth: linear(
 		0,
 		0.0471,
@@ -110,17 +96,12 @@
 		1
 	);
 	--morph-duration: 520ms;
-	/* Figma hover: Smart Animate "Ease out", 300 ms. Icons light up from their
-	   resting opacity; nothing appears behind them. */
 	--ease-hover: cubic-bezier(0, 0, 0.58, 1);
 	--hover-duration: 300ms;
-	/* The shared tab header floats over the view; views under it start here. */
 	--tab-header-space: calc(var(--design-tab-header-height) + 16px);
-	/* Figma Smart Animate "Ease out", 300 ms: the fields' empty/filled states. */
 	--ease-field: cubic-bezier(0, 0, 0.58, 1);
 	--field-duration: 300ms;
 
-	/* Z-index */
 	--z-modal: 100;
 }
 
@@ -130,7 +111,7 @@ body {
 	color: var(--color-text-primary);
 	font-family: var(--font-family-base);
 	-webkit-font-smoothing: antialiased;
-	overflow: hidden; /* App-like feel */
+	overflow: hidden;
 	user-select: none;
 }
 
@@ -146,8 +127,6 @@ body,
 	min-width: 0;
 	background: transparent;
 }
-/* Android is full screen: no window corners, and the UI keeps a phone width on
-   tablets while the background fills the screen. */
 :root[data-platform='android'] {
 	--radius-window: 0px;
 	--radius-window-bottom: 0px;
@@ -160,9 +139,6 @@ body,
 :root[data-platform='android'] .app-ui {
 	max-width: min(100vw, 560px);
 }
-/* Android WebView repaints every backdrop blur on each frame of the shader,
-   the face animation and scrolling, which drops the UI to a few frames per
-   second on phones. Glass there is a slightly denser tint instead. */
 :root[data-platform='android'] {
 	--design-glass: rgba(0, 0, 0, 0.32);
 }
@@ -172,7 +148,6 @@ body,
 	-webkit-backdrop-filter: none !important;
 	backdrop-filter: none !important;
 }
-/* The opaque native window clips its own corners on macOS. */
 :root[data-platform='macos'] {
 	--radius-window: 0px;
 	--radius-window-bottom: 0px;
@@ -180,7 +155,6 @@ body,
 :root[data-platform='macos'] body {
 	background: #08080b;
 }
-/* The traffic lights are fixed to the window top, so the UI is too. */
 :root[data-platform='macos'] #app {
 	place-items: start center;
 }
@@ -201,7 +175,6 @@ button {
 }
 :where(button:not([class]), button.danger, button[type='submit']) {
 	min-height: 44px;
-	/* border: 1px solid #ffffff20; */
 	border-radius: 14px;
 	background: #ffffff10;
 	padding: 8px 12px;
@@ -318,7 +291,6 @@ form label {
 .panel-form .form-error {
 	margin: 0;
 	padding: 10px 12px;
-	/* border: 1px solid #f3393960; */
 	border-radius: 12px;
 	background: #f3393917;
 	font-size: 12px;
@@ -340,8 +312,6 @@ form label {
 .danger {
 	color: #ffbcbc;
 }
-/* Figma screen titles ("Добавление профиля", "Выберите категорию"): 24px
-   Medium on two lines, the first words at 50%. 16px under the header. */
 .screen-title {
 	margin: 0;
 	padding: 0 9px;
@@ -357,7 +327,6 @@ form label {
 .screen-title .title-lead {
 	color: #ffffff80;
 }
-/* Round action buttons sit on the same row as the bottom nav. */
 .design-action-bar {
 	position: absolute;
 	left: calc(var(--nav-inset) - 16px);
@@ -397,7 +366,6 @@ form label {
 	}
 }
 
-/* ─── Custom Tooltip (injected via tooltip action) ──────────────────────── */
 .custom-tooltip {
 	position: absolute;
 	z-index: 300;
@@ -405,9 +373,7 @@ form label {
 	display: inline-flex;
 	flex-direction: column;
 	align-items: center;
-	/* Scale animation grows from the bottom-center (toward the hovered button) */
 	transform-origin: bottom center;
-	/* transitions are set inline by the JS action */
 }
 
 .custom-tooltip__body {
@@ -428,7 +394,6 @@ form label {
 	line-height: 1.3;
 }
 
-/* Border triangle. It fades with the tooltip body. */
 .custom-tooltip__tail {
 	width: 0;
 	height: 0;

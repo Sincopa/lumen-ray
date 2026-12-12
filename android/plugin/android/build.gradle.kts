@@ -3,9 +3,6 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-// geoip.dat, geosite.dat and their manifest come from the desktop runtime, so
-// both platforms ship the same verified databases. RuntimeProvider copies them
-// out of the APK on first launch.
 val repositoryRoot = projectDir.resolve("../../..").canonicalFile
 val runtimeAssets: File = layout.buildDirectory.dir("generated/lumen-runtime").get().asFile
 val copyRuntimeAssets = tasks.register<Sync>("copyLumenRuntimeAssets") {
@@ -52,7 +49,6 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.6.0")
     implementation("com.fasterxml.jackson.core:jackson-databind:2.15.3")
-    // Xray-core and the lumencore wrapper, built by android/core/build.sh.
     implementation(files("libs/lumen-core.aar"))
     implementation(project(":tauri-android"))
 }

@@ -17,7 +17,6 @@
 			name: string;
 		}) => void;
 		onConfirm: () => void;
-		/** Shown when the picker is opened from inside the rule editor. */
 		onBack?: () => void;
 	}
 	let { selectedId, onSelect, onConfirm, onBack }: Props = $props();
@@ -29,7 +28,6 @@
 	let searchClosing = $state(false);
 	let searchInputEl = $state<HTMLInputElement | null>(null);
 	let barEl = $state<HTMLElement | null>(null);
-	// The field unrolls from the magnifier across the bar and rolls back into it.
 	let searchOrigin = $state('inset(0 100% 0 0 round 999px)');
 
 	function openSearch(event: MouseEvent) {
@@ -151,7 +149,6 @@
 		transform: scale(0.96);
 		pointer-events: none;
 	}
-	/* Same field as the tab header search, sized to the bottom bar. */
 	.picker-search {
 		position: absolute;
 		inset: 0;

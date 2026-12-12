@@ -9,7 +9,6 @@
 		matcher: RuleMatcher;
 		serverName: string;
 		subscriptionName?: string;
-		/** A rule inside an opened group: text only, no icon. */
 		nested?: boolean;
 		onEdit: () => void;
 	}

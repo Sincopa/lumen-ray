@@ -1,6 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Subscriptions and keys are sealed with a Keystore key that never leaves the
-     device, so a restored copy could not be read. Nothing is backed up or moved. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="root" path="." />

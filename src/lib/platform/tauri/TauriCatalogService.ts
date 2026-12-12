@@ -12,7 +12,6 @@ type Optimistic = (catalog: Catalog) => Catalog;
 
 export class TauriCatalogService {
 	private readonly probes = new LatencyProbeTracker();
-	/** Last catalog confirmed by the backend. */
 	private confirmed: Catalog = {
 		version: 1,
 		servers: [],
@@ -22,7 +21,6 @@ export class TauriCatalogService {
 		selectedSubscriptionId: null,
 		routingMode: 'global',
 	};
-	/** Changes sent to the backend and not answered yet, in request order. */
 	private pending: { apply: Optimistic }[] = [];
 	private current: Catalog = this.confirmed;
 	readonly state = writable(this.current);
@@ -53,7 +51,6 @@ export class TauriCatalogService {
 		this.render();
 		this.persistenceError.set(false);
 	}
-	/** Show the confirmed catalog with every unanswered change applied on top. */
 	private render() {
 		this.current = this.pending.reduce(
 			(catalog, change) => change.apply(catalog),
@@ -63,8 +60,6 @@ export class TauriCatalogService {
 	}
 	private async mutate(mutation: object, optimistic?: Optimistic) {
 		await this.ready;
-		// Switches and the mode button respond at once; the backend answer (or the
-		// persisted state after a failure) replaces the guess when it arrives.
 		const change = optimistic ? { apply: optimistic } : null;
 		if (change) {
 			this.pending.push(change);
@@ -79,7 +74,6 @@ export class TauriCatalogService {
 			this.publish(value);
 		} catch (error) {
 			settle();
-			// Persistence may have succeeded even when applying new network rules failed.
 			await invoke<Catalog>('get_catalog')
 				.then((value) => this.publish(value))
 				.catch(() => {

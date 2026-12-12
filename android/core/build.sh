@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Builds lumen-core.aar (Xray-core + the lumencore wrapper) for the Android plugin.
-# Needs Go, gomobile/gobind on PATH, ANDROID_HOME and ANDROID_NDK_HOME.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 out="$here/../plugin/android/libs"
@@ -13,8 +11,6 @@ cd "$here"
 go mod download
 gomobile init
 
-# 16 KB pages are required for targetSdk 35+ on Google Play and new devices.
-# -checklinkname=0: github.com/wlynxg/anet (interface list on Android) links into net.
 gomobile bind \
 	-target=android/arm64,android/arm,android/amd64 \
 	-androidapi 26 \

@@ -52,7 +52,6 @@
 		box-sizing: border-box;
 	}
 
-	/* Rows are bare; the pointed one lights up to 5% white. */
 	.menu-item:hover:not(:disabled),
 	.menu-item:focus-visible {
 		background: #ffffff0d;

@@ -17,7 +17,6 @@ export const coreUpdate = (() => {
 		version: null,
 	});
 	let busy = false;
-	// The backend installs new releases on its own after every launch.
 	if (runtime.isTauri) {
 		void listen<string>('core://updated', (event) => {
 			nativeSettings.update((value) => ({

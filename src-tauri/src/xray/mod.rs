@@ -1,5 +1,3 @@
-//! Bundled Xray files, generated config, geo databases and updates.
-//! The live process session is `crate::engine::xray`.
 pub mod bundle;
 pub mod config;
 pub mod connections;

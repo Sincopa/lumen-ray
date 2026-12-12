@@ -10,14 +10,12 @@
 	import crossIcon from '../../assets/icons/close.svg';
 	import { tabHeader, type HeaderSlots } from '../tabHeader.svelte';
 
-	// Keep the last content while the header leaves after its view released it.
 	let lastSlots: HeaderSlots | null = null;
 	const slots = $derived.by(() => {
 		if (tabHeader.slots) lastSlots = tabHeader.slots;
 		return lastSlots;
 	});
 
-	// Search lives in the header so that it survives the morph between tabs.
 	const searchTask = createDeferredTask();
 	onDestroy(searchTask.cancel);
 	let searching = $state(false);
@@ -25,11 +23,8 @@
 	let searchInputEl = $state<HTMLInputElement | null>(null);
 	let rowEl = $state<HTMLElement | null>(null);
 	let actionsEl = $state<HTMLElement | null>(null);
-	// The buttons' glass pill is what turns into the field and back: the field
-	// is clipped to the pill's box and springs open to the whole row.
 	let searchOrigin = $state('inset(0px 0px 0px 60% round 24px)');
 
-	/** Offsets in layout pixels, so the clip stays right under the UI zoom. */
 	function pillInset() {
 		if (!actionsEl || !rowEl) return searchOrigin;
 		const left = actionsEl.offsetLeft;
@@ -47,8 +42,6 @@
 	function closeSearch() {
 		searchOrigin = pillInset();
 		searchClosing = true;
-		// The pill fades back in under the shrinking field, so there is no gap
-		// between the field leaving and the buttons returning.
 		searchTask.schedule(() => {
 			searching = false;
 			searchClosing = false;
@@ -56,7 +49,6 @@
 		}, 400);
 	}
 
-	// A tab without search, or a new tab, starts with the field closed.
 	let searchKey = '';
 	$effect(() => {
 		const key = slots?.searchPlaceholder ? slots.key : '';
@@ -76,7 +68,6 @@
 
 {#if slots}
 	<div class="tab-header">
-		<!-- Figma "top buttons tun": the profile pill and the buttons pill. -->
 		<div class="header-row" bind:this={rowEl}>
 			<div class="title-pill" class:header-hidden={searching && !searchClosing}>
 				{#key slots.title}
@@ -160,8 +151,6 @@
 		width: 100%;
 		min-height: var(--design-tab-header-height);
 	}
-	/* Coming back (search closed): the pills condense out of a blur while the
-	   field shrinks into the buttons' pill. */
 	.title-pill,
 	.actions-pill {
 		display: flex;
@@ -176,7 +165,6 @@
 			filter 300ms var(--ease-smooth) 90ms,
 			transform 300ms var(--ease-smooth) 90ms;
 	}
-	/* 14px name and the 8px dot, 17px in from every side. */
 	.title-pill {
 		gap: 10px;
 		min-width: 0;
@@ -191,14 +179,12 @@
 		white-space: nowrap;
 		line-height: 1.3;
 	}
-	/* Figma "top button": the buttons rest at 50% and light up on hover. */
 	.actions-pill {
 		--icon-rest: 0.5;
 		align-self: center;
 		flex-shrink: 0;
 		padding: 0 8px;
 	}
-	/* Leaving (search opened): quick, so the field is not drawn over them. */
 	.header-hidden {
 		opacity: 0;
 		filter: blur(4px);
@@ -221,8 +207,6 @@
 		align-items: center;
 		gap: 6px;
 	}
-	/* Buttons are 34px hit areas around 28px icons. Hover changes the icon,
-	   never draws a circle behind it. */
 	.header-btn,
 	.actions-pill :global(.icon-btn.design) {
 		display: grid;
@@ -267,7 +251,6 @@
 		align-items: center;
 		gap: 10px;
 		box-sizing: border-box;
-		/* The field is a lighter pill that grows out of the magnifier. */
 		background: var(--design-panel-open);
 		border-radius: 24px;
 		-webkit-backdrop-filter: blur(25px);
@@ -275,9 +258,6 @@
 		clip-path: var(--search-origin);
 		opacity: 0;
 		pointer-events: none;
-		/* Closing: the glass springs back to the pill without overshoot (an
-		   overshooting clip would stall against the row's edge), then hands
-		   over to the pill fading in beneath it. */
 		transition:
 			clip-path 380ms var(--ease-smooth),
 			opacity 120ms ease 210ms;
@@ -289,8 +269,6 @@
 			opacity 120ms ease-out,
 			filter 140ms ease-out;
 	}
-	/* Opening: the pill's glass grows to the full row; its content condenses
-	   out of a blur once the shape is under way. */
 	.header-search.search-open {
 		clip-path: inset(0px 0px 0px 0px round 24px);
 		opacity: 1;

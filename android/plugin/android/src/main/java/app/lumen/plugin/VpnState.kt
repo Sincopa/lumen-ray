@@ -4,11 +4,6 @@ import app.tauri.plugin.JSObject
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicLong
 
-/**
- * Tunnel state shared by the service, the plugin, the tile and the notification.
- * Everything runs in one process; listeners are called on the thread that
- * changed the state.
- */
 internal object VpnState {
     enum class Phase(val wire: String) {
         IDLE("idle"),
@@ -45,7 +40,6 @@ internal object VpnState {
     var current = Snapshot(Phase.IDLE, 0, null, null, null, null)
         private set
 
-    /** A new start request; the service reports its outcome under this token. */
     fun request(serverName: String?): Long {
         val token = tokens.incrementAndGet()
         publish(Snapshot(Phase.CONNECTING, token, serverName, null, null, null))

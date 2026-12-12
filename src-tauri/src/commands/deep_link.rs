@@ -1,14 +1,8 @@
-//! `lumen://` links, such as the "Add subscription" button on a subscription
-//! page. A link only fills the add-profile form; importing still needs the
-//! user to confirm it there.
 use tauri::Emitter;
 
 static IMPORT_LINK: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
-/// Far above any real subscription link; a longer one is not read at all.
 const MAX_LINK: usize = 65536;
-/// What other clients call the import action, so a subscription page set up
-/// for them works after swapping their scheme for `lumen`.
 const ACTIONS: &[&str] = &[
     "import",
     "add",
@@ -18,13 +12,6 @@ const ACTIONS: &[&str] = &[
     "sub",
 ];
 
-/// Pulls the subscription (or single server) link out of a `lumen://` link.
-///
-/// Subscription pages such as Remnawave's build the button by appending the
-/// subscription URL to a per-app prefix, so every common prefix works:
-/// `lumen://import?url=`, `lumen://install-config?name=…&url=` (v2rayNG),
-/// `lumen://import/` (Hiddify), `lumen://add/` (Happ), or the link right after
-/// `lumen://`. The link itself may be raw, percent-encoded or base64.
 pub fn import_source(input: &str) -> Option<String> {
     let input = input.trim();
     if input.len() > MAX_LINK {
@@ -60,7 +47,6 @@ fn strip_lumen(input: &str) -> Option<&str> {
         .then(|| &input[PREFIX.len()..])
 }
 
-/// `scheme://` at the start, as in `https://` or `vless://`.
 fn has_scheme(text: &str) -> bool {
     let Some((scheme, _)) = text.split_once("://") else {
         return false;
@@ -72,7 +58,6 @@ fn has_scheme(text: &str) -> bool {
 
 fn decode(raw: &str) -> Option<String> {
     let raw = raw.trim();
-    // A raw link keeps its own escapes, such as a percent-encoded server name.
     let mut source = if has_scheme(raw) {
         raw.to_owned()
     } else {
@@ -97,14 +82,10 @@ fn from_base64(text: &str) -> Option<String> {
         .map(|decoded| decoded.trim().to_owned())
 }
 
-/// Hands the link from a `lumen://` link to the add-profile form. Returns
-/// whether there was one, so the caller can bring the window up.
 pub fn queue_import_link(app: &tauri::AppHandle, input: &str) -> bool {
-    // Every command line argument of a second launch comes through here.
     if strip_lumen(input.trim()).is_none() {
         return false;
     }
-    // The link carries the subscription token, so it is never logged.
     let Some(source) = import_source(input) else {
         log::warn!("Ignored a lumen:// link in an unknown format");
         return false;
@@ -148,7 +129,6 @@ mod tests {
 
     #[test]
     fn links_as_the_deep_link_plugin_hands_them_over() {
-        // Cold starts and Android pass the link through url::Url first.
         for prefix in [
             "lumen://import?url=",
             "lumen://add/",
@@ -177,7 +157,6 @@ mod tests {
             import_source(&format!("lumen://add/{packed}")).as_deref(),
             Some(SUB)
         );
-        // A raw link keeps its own escapes and query.
         let raw = "https://sub.example.com/s/abc?name=%D0%9B%D1%8E%D0%BC%D0%B5%D0%BD";
         assert_eq!(
             import_source(&format!("lumen://add/{raw}")).as_deref(),

@@ -1,6 +1,5 @@
 import type { Rule, RuleMatcher } from '../../../lib/services/catalog';
 
-/** Why a rule form cannot be saved. The view turns this into a localized message. */
 export type RuleIssue =
 	| { kind: 'invalidDomain' }
 	| { kind: 'chooseProcess' }
@@ -28,7 +27,6 @@ export function initialName(rule: Rule, matcher: RuleMatcher): string {
 }
 
 export function cleanDomain(value: string): string {
-	// Preserve IP network prefixes; the native backend validates address and prefix length.
 	if (/^[\da-f:.]+\/\d{1,3}$/i.test(value.trim())) return value.trim();
 	return value
 		.trim()
@@ -50,10 +48,6 @@ export function canSave(matcher: RuleMatcher, name: string): boolean {
 	return name.trim().length > 0;
 }
 
-/**
- * Strips the matching geo prefix from user input. The other prefix is an error,
- * so pasting "geoip:ru" into a GeoSite field is rejected instead of guessed.
- */
 export function splitGeoPrefix(
 	value: string,
 	matcher: RuleMatcher,
@@ -76,7 +70,7 @@ export function isValidGeoTag(tag: string): boolean {
 	return /^[a-zA-Z0-9_\-!@]+$/.test(tag) && tag.length > 0 && tag.length <= 128;
 }
 
-/** Turns the form into the rule (or rules) to save. Extra processes become sibling rules. */
+/** @desc Expand a multi-process selection into one rule per executable. */
 export function buildRules(
 	rule: Rule,
 	matcher: RuleMatcher,

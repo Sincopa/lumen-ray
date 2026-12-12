@@ -1,6 +1,3 @@
-//! Android: the core drives `LumenVpnService` through `tauri-plugin-lumen`
-//! (android/plugin). Xray runs inside that service with the VpnService TUN
-//! descriptor; this side builds the configuration and the per-app lists.
 use crate::{
     app::state::AppState,
     domain::errors::{BackendError, Result},
@@ -14,25 +11,15 @@ use std::time::{Duration, Instant};
 use tauri_plugin_lumen::{Lumen, LumenExt, StartRequest};
 
 static BRIDGE: OnceLock<Lumen<tauri::Wry>> = OnceLock::new();
-/// The service reported a failure (not a stop). `failed()` is synchronous and
-/// runs inside the async runtime, so it reads this instead of calling into Kotlin.
 static CRASHED: AtomicBool = AtomicBool::new(false);
 static EXPECTED: AtomicBool = AtomicBool::new(false);
 const WATCH_INTERVAL: Duration = Duration::from_millis(1500);
-/// A tunnel that could not be adopted is retried after this long.
 const ADOPT_RETRY: Duration = Duration::from_secs(60);
 
 pub fn install(app: &tauri::AppHandle) {
     let _ = BRIDGE.set(app.lumen().clone());
 }
 
-/// Keeps this session in step with LumenVpnService, which also answers the
-/// notification, the Quick Settings tile, Always-on VPN and boot:
-/// - a tunnel running without this session (started while the UI was closed,
-///   or this process restarted under the sticky service) is adopted, so the
-///   screen shows it connected and health checks cover it;
-/// - a tunnel stopped outside the UI, or taken over by another VPN app, is
-///   a disconnect, not a crash to recover from.
 pub fn watch(state: Arc<AppState>, app: tauri::AppHandle) {
     tauri::async_runtime::spawn(async move {
         let mut last_adopt: Option<Instant> = None;
@@ -48,7 +35,6 @@ pub fn watch(state: Arc<AppState>, app: tauri::AppHandle) {
             let revoked = status.error_code.as_deref() == Some("VPN_REVOKED");
             let stopped = status.state == "idle" || (status.state == "error" && revoked);
             CRASHED.store(status.state == "error" && !revoked, Ordering::Release);
-            // Connect and disconnect hold the operation; their own transitions are not news.
             let Ok(operation) = state.connection_operation.try_acquire() else {
                 continue;
             };
@@ -78,7 +64,6 @@ fn bridge() -> Result<&'static Lumen<tauri::Wry>> {
     })
 }
 
-/// Kotlin reports the desktop error codes; anything else becomes `TUN_FAILED`.
 fn convert(error: tauri_plugin_lumen::Error) -> BackendError {
     const CODES: &[&str] = &[
         "VPN_PERMISSION_DENIED",
@@ -100,9 +85,6 @@ fn convert(error: tauri_plugin_lumen::Error) -> BackendError {
     BackendError::new(code, error.message)
 }
 
-/// Packages that bypass the VPN: enabled application rules that send an app
-/// direct in Rules mode. Other application targets need per-app routing inside
-/// Xray, which Android does not offer.
 pub fn excluded_apps(repo: &Repository) -> Vec<String> {
     if repo.routing_mode != "rules" {
         return Vec::new();
@@ -155,8 +137,6 @@ pub async fn start(
         excluded_apps: excluded_apps(repo),
         included_apps: Vec::new(),
         server_name,
-        // The VPN routes every address, so port 53 to it reaches Xray's DNS and
-        // port 853 (Private DNS) reaches the real resolver.
         dns: crate::xray::config::android_tunnel_dns(&repo.settings),
         ipv6: true,
         mtu: 1500,
@@ -179,17 +159,14 @@ pub async fn stop() -> Result<()> {
     bridge()?.stop().await.map(|_| ()).map_err(convert)
 }
 
-/// This process asked the service for a tunnel and has not stopped it.
 pub fn active() -> bool {
     EXPECTED.load(Ordering::Acquire)
 }
 
-/// The tunnel this session started failed inside the service.
 pub fn failed() -> bool {
     EXPECTED.load(Ordering::Acquire) && CRASHED.load(Ordering::Acquire)
 }
 
-/// Loads a configuration in the embedded core, like `xray run -test`.
 pub async fn validate(config: &[u8], asset_dir: &str) -> std::result::Result<(), String> {
     let config = std::str::from_utf8(config).map_err(|_| "configuration".to_string())?;
     let bridge = bridge().map_err(|error| error.message)?;
@@ -199,7 +176,6 @@ pub async fn validate(config: &[u8], asset_dir: &str) -> std::result::Result<(),
         .map_err(|error| error.message)
 }
 
-/// Starts a probe core with its own SOCKS inbound; `None` when it did not start.
 pub async fn start_probe(config: &[u8], asset_dir: &str) -> Option<i64> {
     let config = std::str::from_utf8(config).ok()?;
     bridge().ok()?.start_probe(config, asset_dir).await.ok()
@@ -265,8 +241,6 @@ pub async fn request_battery_exemption() -> Result<()> {
     bridge()?.request_battery_exemption().await.map_err(convert)
 }
 
-/// Same shape as the desktop process list, so the rule picker works unchanged:
-/// `name` is the package (the rule value), `detail` the app label.
 #[derive(serde::Serialize)]
 pub struct AppItem {
     pub id: String,
@@ -277,7 +251,6 @@ pub struct AppItem {
     pub icon: Option<String>,
 }
 
-/// The 32-byte storage key RuntimeProvider unsealed from the Android Keystore.
 pub fn storage_key() -> Option<zeroize::Zeroizing<[u8; 32]>> {
     let hex = std::env::var("LUMEN_STORAGE_KEY").ok()?;
     if hex.len() != 64 {
