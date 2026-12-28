@@ -70,17 +70,33 @@ let saved: NativeSettings = defaults;
 nativeSettings.subscribe((value) => {
 	current = value;
 });
-const ready = runtime.isTauri
-	? invoke<NativeSettings>('get_settings')
-			.then((value) => {
-				saved = value;
-				nativeSettings.set(value);
-			})
-			.catch((error: unknown) => {
+async function loadSettingsWithRetry(): Promise<void> {
+	const isTransientStartupError = (error: unknown) =>
+		error === 'STARTUP_TIMEOUT' ||
+		(typeof error === 'string' &&
+			(error.includes('state') || error.includes('manage')));
+	for (let attempt = 0; attempt < 30; attempt++) {
+		try {
+			const value = await Promise.race([
+				invoke<NativeSettings>('get_settings'),
+				new Promise<never>((_, reject) =>
+					setTimeout(() => reject('STARTUP_TIMEOUT'), 1500),
+				),
+			]);
+			saved = value;
+			nativeSettings.set(value);
+			settingsError.set('');
+			return;
+		} catch (error) {
+			if (!isTransientStartupError(error) || attempt === 29) {
 				settingsError.set('unavailable');
 				throw error;
-			})
-	: Promise.resolve();
+			}
+			await new Promise((resolve) => setTimeout(resolve, 150));
+		}
+	}
+}
+const ready = runtime.isTauri ? loadSettingsWithRetry() : Promise.resolve();
 export const settingsReady = ready;
 void ready.catch(() => {});
 let writes: Promise<void> = Promise.resolve();

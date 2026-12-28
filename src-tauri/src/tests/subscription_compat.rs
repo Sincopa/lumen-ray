@@ -112,7 +112,7 @@ fn link_settings_xray_needs_are_kept() {
     );
     let outbound = config::outbound(&uri::parse(&encrypted, "sub").unwrap(), "proxy").unwrap();
     assert_eq!(
-        outbound["settings"]["vnext"][0]["users"][0]["encryption"],
+        outbound["settings"]["encryption"],
         "mlkem768x25519plus.native.0rtt.client-key"
     );
 
@@ -147,19 +147,25 @@ fn link_settings_xray_needs_are_kept() {
 fn unknown_outbound_keys_at_any_level_keep_the_server() {
     let modeled = xray_json_node(&reality_outbound());
     assert!(modeled.outbound.is_none(), "a modeled server keeps its id");
-    let paths: &[&[&str]] = &[
-        &[],
-        &["settings"],
-        &["settings", "vnext", "0"],
-        &["settings", "vnext", "0", "users", "0"],
-        &["streamSettings"],
-        &["streamSettings", "realitySettings"],
-        &["streamSettings", "tcpSettings"],
+    let cases: &[(&[&str], &[&str])] = &[
+        (&[], &[]),
+        (&["settings"], &["settings"]),
+        (&["settings", "vnext", "0"], &["settings"]),
+        (&["settings", "vnext", "0", "users", "0"], &["settings"]),
+        (&["streamSettings"], &["streamSettings"]),
+        (
+            &["streamSettings", "realitySettings"],
+            &["streamSettings", "realitySettings"],
+        ),
+        (
+            &["streamSettings", "tcpSettings"],
+            &["streamSettings", "tcpSettings"],
+        ),
     ];
-    for path in paths {
+    for (input_path, built_path) in cases {
         let mut outbound = reality_outbound();
         let mut target = &mut outbound;
-        for key in *path {
+        for key in *input_path {
             target = match key.parse::<usize>() {
                 Ok(index) => &mut target[index],
                 Err(_) => &mut target[*key],
@@ -167,16 +173,17 @@ fn unknown_outbound_keys_at_any_level_keep_the_server() {
         }
         target["futureOption"] = json!(7);
         let node = xray_json_node(&outbound);
-        assert_eq!(node.address, "203.0.113.10", "{path:?}");
+        assert_eq!(node.address, "203.0.113.10", "{input_path:?}");
         let built = config::outbound(&node, "proxy").unwrap();
+        assert!(built["settings"].get("vnext").is_none(), "{input_path:?}");
         let mut kept = &built;
-        for key in *path {
+        for key in *built_path {
             kept = match key.parse::<usize>() {
                 Ok(index) => &kept[index],
                 Err(_) => &kept[*key],
             };
         }
-        assert_eq!(kept["futureOption"], 7, "{path:?}");
+        assert_eq!(kept["futureOption"], 7, "{input_path:?}");
         assert!(built.get("remarks").is_none());
     }
 }

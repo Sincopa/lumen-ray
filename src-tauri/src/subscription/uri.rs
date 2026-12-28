@@ -180,7 +180,7 @@ pub fn parse(input: &str, subscription: &str) -> Result<VpnNode> {
         let (path, host) = (node.transport.path.clone(), node.transport.host.clone());
         super::xray_json::extend(&mut node, |outbound| {
             if let Some(encryption) = encryption {
-                outbound["settings"]["vnext"][0]["users"][0]["encryption"] = json!(encryption);
+                outbound["settings"]["encryption"] = json!(encryption);
             }
             let stream = &mut outbound["streamSettings"];
             if http_header {

@@ -143,7 +143,7 @@ pub fn parse(v: &Value, subscription: &str) -> Result<VpnNode> {
     if obfs_password.is_some() || encryption.is_some() || ws_headers.is_some() {
         super::xray_json::extend(&mut node, |outbound| {
             if let Some(encryption) = encryption {
-                outbound["settings"]["vnext"][0]["users"][0]["encryption"] = encryption.into();
+                outbound["settings"]["encryption"] = encryption.into();
             }
             if let Some(headers) = ws_headers {
                 outbound["streamSettings"]["wsSettings"]["headers"] = Value::Object(headers);

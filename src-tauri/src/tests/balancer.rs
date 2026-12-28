@@ -68,7 +68,9 @@ fn balanced_xray_subscription_skips_loopback_placeholder_and_keeps_burst_observa
         .as_array()
         .unwrap()
         .iter()
-        .all(|o| o["settings"]["vnext"][0]["address"] != "127.0.0.1"));
+        .all(|o| o["settings"]["address"] != "127.0.0.1"
+            && o["settings"].get("vnext").is_none()
+            && o["settings"].get("servers").is_none()));
 }
 #[test]
 fn balanced_xray_subscription_and_clean_names() {

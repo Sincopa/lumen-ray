@@ -416,11 +416,15 @@
 			"invalidRule": "Введите домен без пути или выберите приложение, затем укажите сервер.",
 			"coreStartFailed": "Не удалось запустить Xray внутри VPN-службы Android. Повторите подключение; если ошибка повторяется, обновите подписку. (CORE_START_FAILED)",
 			"tunFailed": "Android не создал VPN-интерфейс. Отключите другой VPN-клиент и повторите попытку. (TUN_FAILED)",
+			"tunTrafficBlocked": "VPN-соединение установлено, но трафик не проходит. Отключите другие VPN или проверьте сетевые ограничения Android. (TUN_TRAFFIC_BLOCKED)",
+			"tunDnsFailed": "VPN-соединение работает, но DNS не отвечает. Выберите другой DNS-сервер в настройках Lumen (например 1.1.1.1) и переподключитесь. (TUN_DNS_FAILED)",
 			"tunNetworkUnreachable": "Сервер отвечает, но трафик не идёт через Lumen. Отключите другие VPN и «Частный DNS» в настройках Android, затем переподключитесь. (TUN_NETWORK_UNREACHABLE)",
 			"permissionDenied": "Разрешите Lumen создать VPN-подключение в системном запросе Android. (PERMISSION_DENIED)",
 			"processFailed": "Не удалось получить список приложений. Повторите попытку. (PROCESS_FAILED)"
 		},
 		"rules": {
+			"selectProcess": "Выбрать приложение",
+			"chooseProcessError": "Выберите приложение",
 			"typeApplicationDesc": "Выбранные приложения будут работать без VPN: банки, госуслуги и другие, которые не пускают с VPN."
 		}
 	}

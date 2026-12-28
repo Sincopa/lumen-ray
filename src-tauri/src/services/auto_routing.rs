@@ -28,6 +28,27 @@ impl Outcome {
             Self::Works
         }
     }
+
+    pub fn from_response(status: u16, final_url: &str) -> Self {
+        if is_geo_blocked_url(final_url) {
+            Self::Refused
+        } else {
+            Self::from_status(status)
+        }
+    }
+}
+
+pub fn is_geo_blocked_url(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    [
+        "unavailable-in-region",
+        "app-unavailable",
+        "unsupported-country",
+        "not-available-in-your-region",
+        "geo-blocked",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker))
 }
 
 pub fn should_switch(current: Outcome, other: Outcome) -> bool {
@@ -748,7 +769,7 @@ async fn check(client: &reqwest::Client, host: &str) -> Outcome {
         Ok(Ok(response)) => response,
         _ => return Outcome::Unreachable,
     };
-    let outcome = Outcome::from_status(response.status().as_u16());
+    let outcome = Outcome::from_response(response.status().as_u16(), response.url().as_str());
     let mut read = 0usize;
     while read < BODY_LIMIT {
         match tokio::time::timeout(Duration::from_secs(6), response.chunk()).await {

@@ -1,9 +1,10 @@
 use crate::{
     app::state::AppState,
     domain::errors::{BackendError, Result},
-    xray::geo::{self, GeoDatabaseInfo},
+    xray::geo::{self, GeoDatabaseInfo, GeoUpdateCheck},
 };
 use std::sync::Arc;
+use tauri::Emitter;
 
 #[tauri::command]
 pub async fn get_geo_database_info(
@@ -16,6 +17,13 @@ pub async fn get_geo_database_info(
 }
 
 #[tauri::command]
+pub async fn check_geo_update(
+    state: tauri::State<'_, Arc<AppState>>,
+) -> Result<GeoUpdateCheck> {
+    geo::check(&state.data).await
+}
+
+#[tauri::command]
 pub async fn update_geo_databases(
     state: tauri::State<'_, Arc<AppState>>,
     app: tauri::AppHandle,
@@ -23,7 +31,19 @@ pub async fn update_geo_databases(
     let _guard = state.updates.lock().await;
     let core = state.core.read().await.clone();
     let previous = std::fs::read(geo::metadata_path(&state.data)).ok();
-    let info = geo::update(&state.data, &core).await?;
+    let progress_app = app.clone();
+    let mut reported: Option<u64> = None;
+    let (info, changed) = geo::update(&state.data, &core, move |downloaded, total| {
+        let step = downloaded.saturating_mul(100).checked_div(total);
+        if step.is_none() || step != reported {
+            reported = step;
+            let _ = progress_app.emit("geo-update-progress", (downloaded, total));
+        }
+    })
+    .await?;
+    if !changed {
+        return Ok(info);
+    }
     let generation = state
         .connection_generation
         .load(std::sync::atomic::Ordering::Acquire);

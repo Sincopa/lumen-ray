@@ -14,8 +14,10 @@ pub const HWID_PREFIX: &str = "win-";
 #[cfg(target_os = "macos")]
 pub const HWID_PREFIX: &str = "mac-";
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "android")))]
 pub const DEVICE_OS: &str = "Windows";
+#[cfg(target_os = "android")]
+pub const DEVICE_OS: &str = "Android";
 #[cfg(target_os = "macos")]
 pub const DEVICE_OS: &str = "macOS";
 

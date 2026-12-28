@@ -59,7 +59,7 @@ pub fn parse(v: &Value, subscription: &str) -> Result<VpnNode> {
                 .ok_or_else(BackendError::unsupported)?
                 .first()
                 .unwrap_or(&Value::Null),
-            None => &Value::Null,
+            None => endpoint,
         }
     } else {
         &Value::Null
@@ -208,43 +208,74 @@ fn modeled(v: &Value, protocol: Protocol) -> bool {
             "remarks",
             "sendThrough",
         ],
-    ) || !only(&v["settings"], &[list_key])
-    {
+    ) {
         return false;
     }
-    let Some([endpoint]) = v["settings"][list_key].as_array().map(Vec::as_slice) else {
-        return false;
-    };
-    if vnext {
-        let Some([user]) = endpoint["users"].as_array().map(Vec::as_slice) else {
+    if v["settings"].get(list_key).is_some() {
+        if !only(&v["settings"], &[list_key]) {
+            return false;
+        }
+        let Some([endpoint]) = v["settings"][list_key].as_array().map(Vec::as_slice) else {
             return false;
         };
-        if !only(endpoint, &["address", "port", "users"])
-            || !only(
-                user,
-                &[
-                    "id",
-                    "encryption",
-                    "flow",
-                    "security",
-                    "alterId",
-                    "level",
-                    "email",
-                ],
-            )
-            || user["encryption"].as_str().is_some_and(|s| s != "none")
+        if vnext {
+            let Some([user]) = endpoint["users"].as_array().map(Vec::as_slice) else {
+                return false;
+            };
+            if !only(endpoint, &["address", "port", "users"])
+                || !only(
+                    user,
+                    &[
+                        "id",
+                        "encryption",
+                        "flow",
+                        "security",
+                        "alterId",
+                        "level",
+                        "email",
+                    ],
+                )
+                || user["encryption"].as_str().is_some_and(|s| s != "none")
+            {
+                return false;
+            }
+        } else if !only(
+            endpoint,
+            &[
+                "address", "port", "password", "method", "users", "level", "email",
+            ],
+        ) || endpoint["users"]
+            .as_array()
+            .is_some_and(|users| users.len() > 1)
+        {
+            return false;
+        }
+    } else if vnext {
+        if !only(
+            &v["settings"],
+            &[
+                "address",
+                "port",
+                "id",
+                "encryption",
+                "flow",
+                "security",
+                "alterId",
+                "level",
+                "email",
+            ],
+        ) || v["settings"]["encryption"]
+            .as_str()
+            .is_some_and(|s| s != "none")
         {
             return false;
         }
     } else if !only(
-        endpoint,
+        &v["settings"],
         &[
-            "address", "port", "password", "method", "users", "level", "email",
+            "address", "port", "password", "method", "user", "pass", "level", "email",
         ],
-    ) || endpoint["users"]
-        .as_array()
-        .is_some_and(|users| users.len() > 1)
-    {
+    ) {
         return false;
     }
     if v.get("mux").is_some_and(|m| m["enabled"] == true) {

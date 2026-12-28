@@ -29,6 +29,7 @@
 	.rolling-number {
 		position: relative;
 		display: inline-block;
+		line-height: 1;
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
 	}
@@ -58,6 +59,10 @@
 
 	.strip > span {
 		flex: 0 0 10%;
+		height: 10%;
+		display: flex;
+		align-items: center;
+		justify-content: center;
 		text-align: center;
 	}
 

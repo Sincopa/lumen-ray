@@ -118,6 +118,56 @@ pub fn live_routing_patch(
 ) -> Result<Option<Value>> {
     Ok(live_routing_plan(repo_before, repo_after, selected, tun)?.map(|plan| plan.patch))
 }
+pub fn flatten_outbound_settings(outbound: &mut Value) {
+    let Some(protocol) = outbound["protocol"].as_str().map(str::to_owned) else {
+        return;
+    };
+    let Some(settings) = outbound.get_mut("settings").and_then(Value::as_object_mut) else {
+        return;
+    };
+    let vnext = matches!(protocol.as_str(), "vless" | "vmess");
+    let servers = matches!(
+        protocol.as_str(),
+        "trojan" | "shadowsocks" | "socks" | "http"
+    );
+    if !vnext && !servers {
+        return;
+    }
+    let key = if vnext { "vnext" } else { "servers" };
+    let can_flatten = settings
+        .get(key)
+        .and_then(Value::as_array)
+        .is_some_and(|list| list.len() == 1 && list[0].is_object());
+    if !can_flatten {
+        return;
+    }
+    let Some(mut endpoint) = settings
+        .remove(key)
+        .and_then(|v| match v {
+            Value::Array(mut list) => list.pop(),
+            _ => None,
+        })
+        .and_then(|v| match v {
+            Value::Object(map) => Some(map),
+            _ => None,
+        })
+    else {
+        return;
+    };
+    if vnext || matches!(protocol.as_str(), "socks" | "http") {
+        if let Some(Value::Array(mut list)) = endpoint.remove("users") {
+            if let Some(Value::Object(user)) = list.drain(..).next() {
+                for (k, v) in user {
+                    settings.entry(k).or_insert(v);
+                }
+            }
+        }
+    }
+    for (k, v) in endpoint {
+        settings.entry(k).or_insert(v);
+    }
+}
+
 pub fn outbound(node: &VpnNode, tag: &str) -> Result<Value> {
     node.validate()?;
     if let Some(provider) = &node.outbound {
@@ -126,6 +176,7 @@ pub fn outbound(node: &VpnNode, tag: &str) -> Result<Value> {
             .as_object_mut()
             .ok_or_else(BackendError::invalid)?
             .insert("tag".into(), json!(tag));
+        flatten_outbound_settings(&mut outbound);
         return Ok(outbound);
     }
     let protocol = match node.protocol {
@@ -142,9 +193,10 @@ pub fn outbound(node: &VpnNode, tag: &str) -> Result<Value> {
         Protocol::Socks | Protocol::Http => {
             let mut server = json!({"address":node.address,"port":node.port});
             if !node.method.is_empty() {
-                server["users"] = json!([{"user":node.method,"pass":node.credential}]);
+                server["user"] = json!(node.method);
+                server["pass"] = json!(node.credential);
             }
-            json!({"servers":[server]})
+            server
         }
         Protocol::Wireguard => {
             serde_json::to_value(node.wireguard.as_ref().ok_or_else(BackendError::invalid)?)
@@ -152,16 +204,16 @@ pub fn outbound(node: &VpnNode, tag: &str) -> Result<Value> {
         }
         Protocol::Hysteria => json!({"version":2,"address":node.address,"port":node.port}),
         Protocol::Vless => {
-            json!({"vnext":[{"address":node.address,"port":node.port,"users":[{"id":node.credential,"encryption":"none","flow":node.flow}]}]})
+            json!({"address":node.address,"port":node.port,"id":node.credential,"encryption":"none","flow":node.flow})
         }
         Protocol::Vmess => {
-            json!({"vnext":[{"address":node.address,"port":node.port,"users":[{"id":node.credential,"security":if node.method.is_empty(){"auto"}else{&node.method}}]}]})
+            json!({"address":node.address,"port":node.port,"id":node.credential,"security":if node.method.is_empty(){"auto"}else{&node.method}})
         }
         Protocol::Trojan => {
-            json!({"servers":[{"address":node.address,"port":node.port,"password":node.credential}]})
+            json!({"address":node.address,"port":node.port,"password":node.credential})
         }
         Protocol::Shadowsocks => {
-            json!({"servers":[{"address":node.address,"port":node.port,"password":node.credential,"method":node.method}]})
+            json!({"address":node.address,"port":node.port,"password":node.credential,"method":node.method})
         }
     };
     if node.protocol == Protocol::Wireguard {
@@ -313,6 +365,96 @@ pub fn android_tunnel_dns(settings: &crate::storage::repository::Settings) -> St
     }
 }
 
+pub fn rule_outbound(repo: &Repository, node: &VpnNode, tag: &str) -> Result<Value> {
+    if let Some(balancer) = &node.balancer {
+        let preferred = repo
+            .balancer_leads
+            .get(&node.id)
+            .and_then(|lead| {
+                balancer
+                    .outbounds
+                    .iter()
+                    .find(|ob| ob["tag"].as_str() == Some(lead.as_str()))
+            })
+            .or_else(|| {
+                let first = balancer_members(balancer).into_iter().next()?;
+                balancer
+                    .outbounds
+                    .iter()
+                    .find(|ob| ob["tag"].as_str() == Some(first.as_str()))
+            })
+            .or_else(|| balancer.outbounds.first())
+            .ok_or_else(BackendError::invalid)?;
+        let mut ob = preferred.clone();
+        ob.as_object_mut()
+            .ok_or_else(BackendError::invalid)?
+            .insert("tag".into(), json!(tag));
+        flatten_outbound_settings(&mut ob);
+        return Ok(ob);
+    }
+    outbound(node, tag)
+}
+
+fn resolve_rule_node<'a>(
+    repo: &'a Repository,
+    index: &NodeIndex<'a>,
+    server_id: &str,
+) -> Option<&'a VpnNode> {
+    if let Some(node) = index.by_id(server_id) {
+        return Some(node);
+    }
+    if let Some(remembered) = repo.selected_servers.get(server_id) {
+        if let Some(node) = index
+            .by_id(remembered)
+            .filter(|node| node.subscription_id == server_id)
+        {
+            return Some(node);
+        }
+    }
+    index.target(server_id)
+}
+
+fn resolve_rule_target<'a>(
+    repo: &'a Repository,
+    selected: &str,
+    target_tag: &str,
+    server_id: &str,
+    nodes: &mut Option<NodeIndex<'a>>,
+    outbound_tags: &mut Option<std::collections::HashSet<String>>,
+    outbounds: &mut Vec<Value>,
+) -> String {
+    if ["direct", "block"].contains(&server_id) {
+        return server_id.to_owned();
+    }
+    if server_id == "subscription" || server_id == selected || server_id.is_empty() {
+        return target_tag.to_owned();
+    }
+    let index = nodes.get_or_insert_with(|| NodeIndex::new(&repo.nodes));
+    let Some(target) = resolve_rule_node(repo, index, server_id) else {
+        return target_tag.to_owned();
+    };
+    if target.id == selected {
+        return target_tag.to_owned();
+    }
+    let tags = outbound_tags.get_or_insert_with(|| {
+        outbounds
+            .iter()
+            .filter_map(|outbound| outbound["tag"].as_str().map(str::to_owned))
+            .collect()
+    });
+    if tags.contains(&target.id) {
+        return target.id.clone();
+    }
+    match rule_outbound(repo, target, &target.id) {
+        Ok(ob) => {
+            tags.insert(target.id.clone());
+            outbounds.push(ob);
+            target.id.clone()
+        }
+        Err(_) => target_tag.to_owned(),
+    }
+}
+
 pub fn build(
     repo: &Repository,
     selected: &str,
@@ -329,6 +471,9 @@ pub fn build(
     let (mut outbounds, balancer_tag, observatory, burst_observatory) =
         if let Some(balancer) = &node.balancer {
             let mut obs = balancer.outbounds.clone();
+            for outbound in &mut obs {
+                flatten_outbound_settings(outbound);
+            }
             if let Some(lead) = repo.balancer_leads.get(selected) {
                 lead_first(&mut obs, lead);
             }
@@ -456,6 +601,9 @@ pub fn build(
     if repo.settings.bypass_lan {
         rules.push(json!({"type":"field","ip":["127.0.0.0/8","10.0.0.0/8","172.16.0.0/12","192.168.0.0/16","169.254.0.0/16","::1/128","fc00::/7","fe80::/10"],"outboundTag":"direct"}));
     }
+    let ordered_repo_rules = crate::services::catalog_service::ordered_rules(&repo.rules);
+    let mut nodes: Option<NodeIndex<'_>> = None;
+    let mut outbound_tags: Option<std::collections::HashSet<String>> = None;
     if cfg!(windows) && repo.kill_switch.enabled && !repo.kill_switch.apps.is_empty() {
         let mut names = Vec::new();
         let all_paths = repo
@@ -476,6 +624,45 @@ pub fn build(
             }
         }
         if !names.is_empty() {
+            if repo.routing_mode == "rules" {
+                let ks_lower: std::collections::HashSet<String> =
+                    names.iter().map(|name| name.to_ascii_lowercase()).collect();
+                for rule in &ordered_repo_rules {
+                    if !rule.enabled
+                        || rule.preset_id.is_some()
+                        || rule.matcher != crate::storage::repository::RuleMatcher::Application
+                    {
+                        continue;
+                    }
+                    let matched: Vec<String> = process_names(&rule.name)
+                        .into_iter()
+                        .filter(|name| ks_lower.contains(&name.to_ascii_lowercase()))
+                        .collect();
+                    if matched.is_empty() {
+                        continue;
+                    }
+                    let target = resolve_rule_target(
+                        repo,
+                        selected,
+                        target_tag,
+                        &rule.server_id,
+                        &mut nodes,
+                        &mut outbound_tags,
+                        &mut outbounds,
+                    );
+                    if target == "direct" {
+                        continue;
+                    }
+                    let is_balancer_target = balancer_tag.as_deref() == Some(target.as_str());
+                    let mut ks_override = if is_balancer_target {
+                        json!({"type":"field","balancerTag":target})
+                    } else {
+                        json!({"type":"field","outboundTag":target})
+                    };
+                    ks_override["process"] = json!(matched);
+                    rules.push(ks_override);
+                }
+            }
             let mut rule = json!({"type":"field","process":names});
             if let Some(balancer) = &balancer_tag {
                 rule["balancerTag"] = json!(balancer);
@@ -485,69 +672,45 @@ pub fn build(
             rules.push(rule);
         }
     }
-    if let Some(route) = repo
-        .discord_voice_routes
-        .get(selected)
-        .filter(|_| !discord_blocked(repo))
-    {
-        let fallback = (route != "direct")
-            .then(|| repo.nodes.iter().find(|node| node.id == *route))
-            .flatten()
-            .filter(|node| node.id != selected && node.balancer.is_none())
-            .and_then(|node| outbound(node, &node.id).ok().map(|ob| (node, ob)));
-        let tag = match fallback {
-            Some((node, ob)) => {
-                if !outbounds.iter().any(|existing| existing["tag"] == node.id) {
-                    outbounds.push(ob);
-                }
-                node.id.clone()
-            }
-            None => "direct".to_string(),
-        };
-        let mut voice =
-            json!({"type":"field","network":"udp","port":DISCORD_VOICE_PORTS,"outboundTag":tag});
-        if !cfg!(target_os = "android") {
-            voice["process"] = json!(process_names(DISCORD_PROCESSES));
-        }
-        rules.push(voice);
-    }
-    let mut nodes = None;
-    let mut outbound_tags: Option<std::collections::HashSet<String>> = None;
-    let mut catch_all: Option<String> = None;
-    let mut web_verification: Option<Value> = None;
-    for rule in crate::services::catalog_service::ordered_rules(&repo.rules) {
-        let target = if ["direct", "block"].contains(&rule.server_id.as_str()) {
-            rule.server_id.clone()
-        } else if rule.server_id == "subscription"
-            || rule.server_id == selected
-            || rule.server_id.is_empty()
-        {
-            target_tag.to_string()
-        } else if let Some(target) = nodes
-            .get_or_insert_with(|| NodeIndex::new(&repo.nodes))
-            .target(&rule.server_id)
-        {
-            if target.balancer.is_none() {
-                let tags = outbound_tags.get_or_insert_with(|| {
-                    outbounds
-                        .iter()
-                        .filter_map(|outbound| outbound["tag"].as_str().map(str::to_owned))
-                        .collect()
-                });
-                if !tags.contains(&target.id) {
-                    if let Ok(ob) = outbound(target, &target.id) {
-                        tags.insert(target.id.clone());
+    if let Some(discord_server) = discord_voice_server(repo, selected, &ordered_repo_rules) {
+        if let Some(route) = repo.discord_voice_routes.get(discord_server) {
+            let fallback = (route != "direct")
+                .then(|| repo.nodes.iter().find(|node| node.id == *route))
+                .flatten()
+                .filter(|node| node.id != discord_server && node.balancer.is_none())
+                .and_then(|node| outbound(node, &node.id).ok().map(|ob| (node, ob)));
+            let tag = match fallback {
+                Some((node, ob)) => {
+                    if !outbounds.iter().any(|existing| existing["tag"] == node.id) {
+                        if let Some(tags) = outbound_tags.as_mut() {
+                            tags.insert(node.id.clone());
+                        }
                         outbounds.push(ob);
                     }
+                    node.id.clone()
                 }
+                None => "direct".to_string(),
+            };
+            let mut voice = json!({"type":"field","network":"udp","port":DISCORD_VOICE_PORTS,"outboundTag":tag});
+            if !cfg!(target_os = "android") {
+                voice["process"] = json!(process_names(DISCORD_PROCESSES));
             }
-            target.id.clone()
-        } else {
-            target_tag.to_string()
-        };
-        if !rule.enabled
-            || (repo.routing_mode != "rules" && !crate::services::auto_routing::is_automatic(rule))
-        {
+            rules.push(voice);
+        }
+    }
+    let mut catch_all: Option<String> = None;
+    let mut web_verification: Option<Value> = None;
+    for rule in ordered_repo_rules {
+        let target = resolve_rule_target(
+            repo,
+            selected,
+            target_tag,
+            &rule.server_id,
+            &mut nodes,
+            &mut outbound_tags,
+            &mut outbounds,
+        );
+        if !rule.enabled || repo.routing_mode != "rules" {
             continue;
         }
         if rule.name.is_empty() || rule.name.len() > 1024 || rule.name.chars().any(char::is_control)
@@ -739,31 +902,54 @@ const VPN_FALLBACK_RESOLVER: &str = "tcp://1.1.1.1";
 const DISCORD_VOICE_PORTS: &str = "19294-19344,50000-50100";
 const DISCORD_PROCESSES: &str = "Discord.exe,DiscordPTB.exe,DiscordCanary.exe";
 
-fn discord_blocked(repo: &Repository) -> bool {
-    repo.routing_mode == "rules"
-        && repo.rules.iter().any(|rule| {
-            rule.enabled
-                && rule.server_id == "block"
-                && rule.matcher == crate::storage::repository::RuleMatcher::Application
-                && rule.name.split(',').any(|name| {
-                    let name = name.trim().replace('\\', "/");
-                    let file = name.rsplit('/').next().unwrap_or(&name);
-                    #[cfg(target_os = "macos")]
-                    let file = {
-                        let bundle = name.trim_end_matches('/');
-                        let bundle = bundle.rsplit('/').next().unwrap_or(bundle);
-                        let stem = bundle.strip_suffix(".app").unwrap_or(bundle);
-                        if stem.contains('.') {
-                            file.to_owned()
-                        } else {
-                            format!("{stem}.exe")
-                        }
-                    };
-                    DISCORD_PROCESSES
-                        .split(',')
-                        .any(|discord| file.eq_ignore_ascii_case(discord))
-                })
+fn matches_discord_process(rule: &crate::storage::repository::Rule) -> bool {
+    rule.matcher == crate::storage::repository::RuleMatcher::Application
+        && rule.name.split(',').any(|name| {
+            let name = name.trim().replace('\\', "/");
+            let file = name.rsplit('/').next().unwrap_or(&name);
+            #[cfg(target_os = "macos")]
+            let file = {
+                let bundle = name.trim_end_matches('/');
+                let bundle = bundle.rsplit('/').next().unwrap_or(bundle);
+                let stem = bundle.strip_suffix(".app").unwrap_or(bundle);
+                if stem.contains('.') {
+                    file.to_owned()
+                } else {
+                    format!("{stem}.exe")
+                }
+            };
+            DISCORD_PROCESSES
+                .split(',')
+                .any(|discord| file.eq_ignore_ascii_case(discord))
         })
+}
+
+fn discord_voice_server<'a>(
+    repo: &'a Repository,
+    selected: &'a str,
+    ordered_rules: &[&'a crate::storage::repository::Rule],
+) -> Option<&'a str> {
+    if repo.routing_mode != "rules" {
+        return Some(selected);
+    }
+    if ordered_rules
+        .iter()
+        .any(|rule| rule.enabled && rule.server_id == "block" && matches_discord_process(rule))
+    {
+        return None;
+    }
+    if let Some(manual) = ordered_rules
+        .iter()
+        .find(|rule| rule.enabled && rule.preset_id.is_none() && matches_discord_process(rule))
+    {
+        return match manual.server_id.as_str() {
+            "direct" | "block" => None,
+            "" | "subscription" => Some(selected),
+            other if other == selected => Some(selected),
+            other => Some(other),
+        };
+    }
+    Some(selected)
 }
 pub(crate) fn process_names(value: &str) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();

@@ -213,10 +213,18 @@
 		>
 			<div class="server-info">
 				<div class="flag-circle">
-					<CountryFlag countryCode={selectedCountry} size={32} />
+					{#if !selectedCountry && server}
+						<span class="auto-badge" aria-hidden="true">⚡</span>
+					{:else}
+						<CountryFlag countryCode={selectedCountry} size={32} />
+					{/if}
 				</div>
 				<div class="server-details">
-					<span class="protocol">{info?.protocol || 'VLESS'}</span>
+					<span class="protocol">
+						{!selectedCountry && server
+							? serverDisplayName(server)
+							: info?.protocol || server?.protocol || 'VLESS'}
+					</span>
 					<span class="latency">
 						{#if typeof server?.latency === 'number'}
 							<RollingNumber value={server.latency} />

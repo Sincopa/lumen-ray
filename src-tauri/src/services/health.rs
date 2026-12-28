@@ -82,9 +82,13 @@ pub fn client(proxy_port: Option<u16>) -> Result<reqwest::Client> {
     })
 }
 
+fn requires_system_tun_check(tun: bool) -> bool {
+    tun && !cfg!(target_os = "android")
+}
+
 pub async fn verify(proxy_port: u16, tun: bool) -> Result<Option<String>> {
     let proxy = client(Some(proxy_port))?;
-    if !tun {
+    if !requires_system_tun_check(tun) {
         return check_client(&proxy).await;
     }
     #[cfg(windows)]
@@ -163,7 +167,7 @@ pub async fn probe(proxy_port: u16, tun: bool) -> PathProbe {
         }
     };
     let system = async {
-        if !tun {
+        if !requires_system_tun_check(tun) {
             return Ok(None);
         }
         match client(None) {
@@ -328,5 +332,13 @@ mod tests {
             assert!(!retryable(code));
         }
         assert!(retryable("SERVER_UNREACHABLE"));
+    }
+    #[test]
+    fn android_skips_system_tun_path_check() {
+        assert!(!requires_system_tun_check(false));
+        assert_eq!(
+            requires_system_tun_check(true),
+            !cfg!(target_os = "android")
+        );
     }
 }

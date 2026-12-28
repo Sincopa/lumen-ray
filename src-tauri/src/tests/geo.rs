@@ -185,7 +185,7 @@ fn preset_application_idempotency_and_preservation() {
     use crate::services::catalog_service::generate_preset_rules;
 
     let rules = generate_preset_rules("russia-optimized", "sub-1").unwrap();
-    assert_eq!(rules.len(), 12);
+    assert_eq!(rules.len(), 13);
     assert_eq!(
         rules.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
         vec![
@@ -194,16 +194,17 @@ fn preset_application_idempotency_and_preservation() {
             "category-ru",
             "ru-available-only-inside",
             "ru",
+            "category-ai-!cn",
             "discord",
-            "ru-blocked",
             "telegram",
             "youtube",
             "ru-blocked",
-            "ru-blocked-community",
-            "telegram"
+            "telegram",
+            "ru-blocked",
+            "ru-blocked-community"
         ]
     );
-    assert_eq!(rules[6].server_id, "sub-1");
+    assert_eq!(rules[9].server_id, "sub-1");
     assert_eq!(
         rules
             .iter()
@@ -217,7 +218,7 @@ fn preset_application_idempotency_and_preservation() {
     }
 
     let bb = generate_preset_rules("bypass-blocking", "sub-1").unwrap();
-    assert_eq!(bb.len(), 7);
+    assert_eq!(bb.len(), 8);
     assert!(bb
         .iter()
         .any(|r| r.name == "ru-blocked"

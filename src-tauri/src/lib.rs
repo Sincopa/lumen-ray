@@ -216,6 +216,7 @@ pub fn run() {
             commands::updates::check_application_update,
             commands::updates::install_application_update,
             commands::geo::get_geo_database_info,
+            commands::geo::check_geo_update,
             commands::geo::update_geo_databases,
             commands::device::open_vpn_settings,
             commands::device::get_battery_optimization,

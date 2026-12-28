@@ -29,7 +29,7 @@ fn position(rules: &[serde_json::Value], domain: &str) -> Option<usize> {
 }
 
 #[test]
-fn automatic_direct_rules_apply_in_global_mode_too() {
+fn global_mode_ignores_automatic_rules_too() {
     let node = uri::parse(super::VLESS, "sub").unwrap();
     let repo = Repository {
         nodes: vec![node.clone()],
@@ -41,13 +41,28 @@ fn automatic_direct_rules_apply_in_global_mode_too() {
         ..Default::default()
     };
     let rules = routing_rules(&repo, &node.id);
-    let bank = position(&rules, "domain:bank.example").expect("automatic rule compiled");
-    assert_eq!(rules[bank]["outboundTag"], "direct");
-    assert!(bank < rules.len() - 1, "the catch-all stays last");
+    assert_eq!(
+        position(&rules, "domain:bank.example"),
+        None,
+        "global mode must ignore automatic direct rules"
+    );
     assert_eq!(
         position(&rules, "domain:manual.example"),
         None,
         "global mode still ignores manual rules"
+    );
+}
+
+#[test]
+fn geo_blocked_redirect_is_treated_as_refused() {
+    use crate::services::auto_routing::Outcome;
+    assert_eq!(
+        Outcome::from_response(200, "https://claude.com/app-unavailable-in-region#_"),
+        Outcome::Refused
+    );
+    assert_eq!(
+        Outcome::from_response(200, "https://claude.ai/chats"),
+        Outcome::Works
     );
 }
 

@@ -38,6 +38,15 @@ pub struct GeoDatabaseInfo {
     pub geosite_size: u64,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GeoUpdateCheck {
+    pub current_version: String,
+    pub latest_version: String,
+    pub update_available: bool,
+    pub valid: bool,
+}
+
 #[derive(Deserialize)]
 struct Asset {
     name: String,
@@ -59,14 +68,52 @@ fn error() -> BackendError {
     )
 }
 
-fn client() -> Result<reqwest::Client> {
+fn metadata_client() -> Result<reqwest::Client> {
     reqwest::Client::builder()
         .https_only(true)
-        .timeout(Duration::from_secs(90))
+        .connect_timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(20))
         .user_agent("Lumen-geo-updater/0.1")
         .redirect(reqwest::redirect::Policy::limited(5))
         .build()
         .map_err(|_| error())
+}
+
+fn download_client() -> Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .https_only(true)
+        .connect_timeout(Duration::from_secs(15))
+        .read_timeout(Duration::from_secs(30))
+        .user_agent("Lumen-geo-updater/0.1")
+        .redirect(reqwest::redirect::Policy::limited(5))
+        .build()
+        .map_err(|_| error())
+}
+
+async fn latest_release() -> Result<Release> {
+    let release_url = format!("{GEO_REPOSITORY}/releases/latest");
+    metadata_client()?
+        .get(&release_url)
+        .send()
+        .await
+        .map_err(|_| error())?
+        .error_for_status()
+        .map_err(|_| error())?
+        .json()
+        .await
+        .map_err(|_| error())
+}
+
+pub async fn check(data: &Path) -> Result<GeoUpdateCheck> {
+    let release = latest_release().await?;
+    let current = info(data);
+    let update_available = !current.valid || current.version != release.tag_name;
+    Ok(GeoUpdateCheck {
+        current_version: current.version,
+        latest_version: release.tag_name,
+        update_available,
+        valid: current.valid,
+    })
 }
 
 pub fn now_ms() -> u64 {
@@ -345,22 +392,23 @@ pub fn ensure_initialized(
     commit(data, staging, meta)
 }
 
-pub async fn update(data: &Path, core_path: &Path) -> Result<GeoDatabaseInfo> {
+pub async fn update<F>(
+    data: &Path,
+    core_path: &Path,
+    mut on_progress: F,
+) -> Result<(GeoDatabaseInfo, bool)>
+where
+    F: FnMut(u64, u64),
+{
     let _lock = lock(data)?;
     if !cfg!(target_os = "android") && !core_path.is_file() {
         return Err(error());
     }
-    let release_url = format!("{GEO_REPOSITORY}/releases/latest");
-    let release: Release = client()?
-        .get(&release_url)
-        .send()
-        .await
-        .map_err(|_| error())?
-        .error_for_status()
-        .map_err(|_| error())?
-        .json()
-        .await
-        .map_err(|_| error())?;
+    let release = latest_release().await?;
+    let current = info(data);
+    if current.valid && current.version == release.tag_name {
+        return Ok((current, false));
+    }
 
     let geoip_asset = release
         .assets
@@ -380,18 +428,37 @@ pub async fn update(data: &Path, core_path: &Path) -> Result<GeoDatabaseInfo> {
         ));
     }
 
+    let total_bytes = (geoip_asset.size as u64).saturating_add(geosite_asset.size as u64);
+    let mut downloaded_total = 0u64;
+    on_progress(0, total_bytes);
+
     let dir = geo_dir(data);
     std::fs::create_dir_all(&dir).map_err(|_| error())?;
     let staging = tempfile::tempdir_in(&dir).map_err(|_| error())?;
 
-    let geoip_bytes = download_file(&geoip_asset.browser_download_url, MAX_GEOIP_SIZE).await?;
+    let geoip_bytes = download_file(
+        &geoip_asset.browser_download_url,
+        MAX_GEOIP_SIZE,
+        |chunk| {
+            downloaded_total = downloaded_total.saturating_add(chunk as u64);
+            on_progress(downloaded_total, total_bytes);
+        },
+    )
+    .await?;
     let geoip_hash = format!("{:x}", Sha256::digest(&geoip_bytes));
     verify_download(geoip_asset, &geoip_hash)?;
     std::fs::write(staging.path().join("geoip.dat"), &geoip_bytes).map_err(|_| error())?;
     drop(geoip_bytes);
 
-    let downloaded =
-        download_file(&geosite_asset.browser_download_url, MAX_GEOSITE_DOWNLOAD).await?;
+    let downloaded = download_file(
+        &geosite_asset.browser_download_url,
+        MAX_GEOSITE_DOWNLOAD,
+        |chunk| {
+            downloaded_total = downloaded_total.saturating_add(chunk as u64);
+            on_progress(downloaded_total, total_bytes);
+        },
+    )
+    .await?;
     verify_download(geosite_asset, &format!("{:x}", Sha256::digest(&downloaded)))?;
     let geosite_bytes = super::geo_compact::strip_oversized(&downloaded).ok_or_else(error)?;
     drop(downloaded);
@@ -426,7 +493,7 @@ pub async fn update(data: &Path, core_path: &Path) -> Result<GeoDatabaseInfo> {
         generation: None,
     };
     commit(data, staging, meta)?;
-    Ok(info(data))
+    Ok((info(data), true))
 }
 
 fn verify_download(asset: &Asset, actual: &str) -> Result<()> {
@@ -445,8 +512,11 @@ fn verify_download(asset: &Asset, actual: &str) -> Result<()> {
     Ok(())
 }
 
-async fn download_file(url: &str, max_size: usize) -> Result<Vec<u8>> {
-    let mut response = client()?
+async fn download_file<F>(url: &str, max_size: usize, mut on_chunk: F) -> Result<Vec<u8>>
+where
+    F: FnMut(usize),
+{
+    let mut response = download_client()?
         .get(url)
         .send()
         .await
@@ -466,6 +536,7 @@ async fn download_file(url: &str, max_size: usize) -> Result<Vec<u8>> {
                 "File size exceeds permitted maximum",
             ));
         }
+        on_chunk(chunk.len());
         bytes.extend_from_slice(&chunk);
     }
     if bytes.is_empty() {

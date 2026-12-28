@@ -416,11 +416,15 @@
 			"invalidRule": "Enter a domain without a path or pick an app, then choose a server.",
 			"coreStartFailed": "Xray could not start inside the Android VPN service. Connect again; if it keeps failing, refresh the subscription. (CORE_START_FAILED)",
 			"tunFailed": "Android did not create the VPN interface. Turn off other VPN apps and retry. (TUN_FAILED)",
+			"tunTrafficBlocked": "The VPN connected, but traffic is blocked. Turn off other VPN apps or check Android network restrictions. (TUN_TRAFFIC_BLOCKED)",
+			"tunDnsFailed": "The VPN works, but DNS is not responding. Choose another DNS server in Lumen settings (e.g. 1.1.1.1) and reconnect. (TUN_DNS_FAILED)",
 			"tunNetworkUnreachable": "The server answers, but traffic does not go through Lumen. Turn off other VPNs and Android Private DNS, then reconnect. (TUN_NETWORK_UNREACHABLE)",
 			"permissionDenied": "Allow Lumen to create a VPN connection in the Android prompt. (PERMISSION_DENIED)",
 			"processFailed": "Could not list apps. Try again. (PROCESS_FAILED)"
 		},
 		"rules": {
+			"selectProcess": "Select app",
+			"chooseProcessError": "Select an app",
 			"typeApplicationDesc": "Selected apps work without the VPN: banking apps, government services and others that refuse VPN connections."
 		}
 	}

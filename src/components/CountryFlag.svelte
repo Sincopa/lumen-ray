@@ -121,7 +121,12 @@
 
 <div class="flag-circle" style="width: {size}px; height: {size}px;">
 	{#if countryCode && flags[countryCode.toLowerCase()]}
-		<img class="flag-icon" src={flags[countryCode.toLowerCase()]} alt="" />
+		<img
+			class="flag-icon"
+			src={flags[countryCode.toLowerCase()]}
+			alt=""
+			decoding="async"
+		/>
 	{:else}
 		<span aria-hidden="true">—</span>
 	{/if}
@@ -137,6 +142,9 @@
 		flex-shrink: 0;
 		background: rgba(255, 255, 255, 0.1);
 		box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+	}
+	:global(:root[data-platform='android']) .flag-circle {
+		box-shadow: none;
 	}
 
 	.flag-icon {

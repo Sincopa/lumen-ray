@@ -54,6 +54,9 @@ impl<'a> NodeIndex<'a> {
         }
         Self { ids, subscriptions }
     }
+    pub(crate) fn by_id(&self, id: &str) -> Option<&'a VpnNode> {
+        self.ids.get(id).copied()
+    }
     pub(crate) fn target(&self, id: &str) -> Option<&'a VpnNode> {
         self.ids
             .get(id)

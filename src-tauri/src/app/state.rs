@@ -61,6 +61,16 @@ impl AppState {
                 log::warn!("Could not save the migrated routing rules: {}", error.code);
             }
         }
+        let ordered: Vec<_> = crate::services::catalog_service::ordered_rules(&repository.rules)
+            .into_iter()
+            .cloned()
+            .collect();
+        if ordered != repository.rules {
+            repository.rules = ordered;
+            if let Err(error) = store.save(&repository) {
+                log::warn!("Could not save the reordered routing rules: {}", error.code);
+            }
+        }
         let reconnect_marker = data.join("data").join("auto-reconnect-default");
         if !reconnect_marker.exists() {
             let saved = if repository.settings.auto_reconnect {

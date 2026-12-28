@@ -56,4 +56,8 @@
 		filter: blur(4px);
 		transform: scale(1.025);
 	}
+	:global(:root[data-platform='android']) .shader-canvas {
+		filter: none;
+		transform: none;
+	}
 </style>

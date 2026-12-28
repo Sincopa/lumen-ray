@@ -371,7 +371,8 @@
 		flex: 1;
 		min-height: 0;
 		overflow-y: auto;
-		padding-bottom: 96px;
+		will-change: scroll-position;
+		padding-bottom: 120px;
 		scrollbar-width: none;
 	}
 
@@ -380,6 +381,7 @@
 	}
 
 	.process-row {
+		contain: layout style;
 		display: flex;
 		align-items: center;
 		justify-content: space-between;

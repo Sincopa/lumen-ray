@@ -10,8 +10,8 @@ export function createBackgroundRenderer(
 	canvas: HTMLCanvasElement,
 	reportTone?: (tone: 'light' | 'dark') => void,
 ) {
-	const MAX_DPR = isAndroid ? 0.6 : 1.0;
-	const TONE_EVERY = isAndroid ? 90 : 15;
+	const MAX_DPR = isAndroid ? 0.35 : 1.0;
+	const TONE_EVERY = isAndroid ? 120 : 15;
 	const MAX_FPS = 30;
 
 	let gl: WebGL2RenderingContext | null = null;
@@ -41,9 +41,11 @@ export function createBackgroundRenderer(
 	function sampleBackdropTone() {
 		if (!gl || !onBackdropTone) return;
 		const scale = canvas.width / Math.max(1, canvas.clientWidth);
-		const w = Math.max(1, Math.round(LOGO_AREA.w * scale));
-		const h = Math.max(1, Math.round(LOGO_AREA.h * scale));
-		const x = Math.round(LOGO_AREA.x * scale);
+		const w = isAndroid ? 4 : Math.max(1, Math.round(LOGO_AREA.w * scale));
+		const h = isAndroid ? 4 : Math.max(1, Math.round(LOGO_AREA.h * scale));
+		const x = Math.round(
+			(LOGO_AREA.x + (isAndroid ? LOGO_AREA.w / 2 : 0)) * scale,
+		);
 		const y = canvas.height - Math.round(LOGO_AREA.y * scale) - h;
 		if (x < 0 || y < 0 || x + w > canvas.width) return;
 		if (tonePixels.length !== w * h * 4) tonePixels = new Uint8Array(w * h * 4);
@@ -217,7 +219,7 @@ export function createBackgroundRenderer(
 			!shaderSettings.enabled
 		)
 			return;
-		if (now - lastFrame < 1000 / MAX_FPS - 4 && !reducedMotion) {
+		if (!isAndroid && now - lastFrame < 1000 / MAX_FPS - 4 && !reducedMotion) {
 			frameId = requestAnimationFrame(render);
 			return;
 		}

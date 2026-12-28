@@ -26,15 +26,46 @@ export class TauriCatalogService {
 	readonly state = writable(this.current);
 	readonly pinging = this.probes.state;
 	readonly persistenceError = writable(false);
-	private readonly ready: Promise<void>;
+	private ready: Promise<void> | null = null;
 	constructor() {
-		this.ready = invoke<Catalog>('get_catalog').then((value) =>
-			this.publish(value),
-		);
-		void this.ready.catch(() => this.persistenceError.set(true));
+		void this.ensureReady().catch(() => {});
 		void listen<Catalog>('catalog://changed', (event) =>
 			this.publish(event.payload),
 		);
+	}
+	private ensureReady(): Promise<void> {
+		if (!this.ready) {
+			const pending = this.loadWithRetry().catch((error) => {
+				if (this.ready === pending) this.ready = null;
+				this.persistenceError.set(true);
+				throw error;
+			});
+			this.ready = pending;
+		}
+		return this.ready;
+	}
+	private async loadWithRetry(): Promise<void> {
+		const isTransientStartupError = (error: unknown) =>
+			error === 'STARTUP_TIMEOUT' ||
+			(typeof error === 'string' &&
+				(error.includes('state') || error.includes('manage')));
+		for (let attempt = 0; attempt < 30; attempt++) {
+			try {
+				const value = await Promise.race([
+					invoke<Catalog>('get_catalog'),
+					new Promise<never>((_, reject) =>
+						setTimeout(() => reject('STARTUP_TIMEOUT'), 1500),
+					),
+				]);
+				this.publish(value);
+				return;
+			} catch (error) {
+				if (!isTransientStartupError(error) || attempt === 29) {
+					throw error;
+				}
+				await new Promise((resolve) => setTimeout(resolve, 150));
+			}
+		}
 	}
 	private publish(value: Catalog) {
 		const existingLatencies = new Map(
@@ -59,7 +90,7 @@ export class TauriCatalogService {
 		this.state.set(this.current);
 	}
 	private async mutate(mutation: object, optimistic?: Optimistic) {
-		await this.ready;
+		await this.ensureReady();
 		const change = optimistic ? { apply: optimistic } : null;
 		if (change) {
 			this.pending.push(change);
@@ -84,7 +115,7 @@ export class TauriCatalogService {
 		}
 	}
 	async getServers() {
-		await this.ready;
+		await this.ensureReady();
 		return this.current.servers;
 	}
 	async selectServer(id: string) {
@@ -154,7 +185,7 @@ export class TauriCatalogService {
 		}));
 	}
 	async importSubscription(input: string, name?: string) {
-		await this.ready;
+		await this.ensureReady();
 		const result = await invoke<{ catalog: Catalog }>('import_subscription', {
 			input,
 			name,
@@ -162,19 +193,19 @@ export class TauriCatalogService {
 		this.publish(result.catalog);
 	}
 	async refreshSubscription(id: string) {
-		await this.ready;
+		await this.ensureReady();
 		const result = await invoke<{ catalog: Catalog }>('refresh_subscription', {
 			id,
 		});
 		this.publish(result.catalog);
 	}
 	async getSubscriptionSource(id: string) {
-		await this.ready;
+		await this.ensureReady();
 		return invoke<string>('get_subscription_source', { id });
 	}
 	async pingServer(id: string): Promise<number | 'timeout'> {
 		return this.probes.track(id, async () => {
-			await this.ready;
+			await this.ensureReady();
 			const latency = await invoke<number | 'timeout'>('ping_server', { id });
 			this.publish({
 				...this.confirmed,

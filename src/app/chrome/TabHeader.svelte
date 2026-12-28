@@ -195,6 +195,11 @@
 			filter 160ms ease-out,
 			transform 200ms ease-out;
 	}
+	:global(:root[data-platform='android']) .header-hidden,
+	:global(:root[data-platform='android']) .header-search > *,
+	:global(:root[data-platform='android']) .header-search.search-open > * {
+		filter: none;
+	}
 	.morph-slot {
 		display: inline-flex;
 		box-sizing: border-box;

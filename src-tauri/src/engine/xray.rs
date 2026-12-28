@@ -142,6 +142,7 @@ pub async fn validate(core: &std::path::Path, config: &[u8]) -> Result<()> {
             .lines()
             .find(|line| line.contains("Failed to start"))
             .unwrap_or(&output);
+        log::warn!("Xray config validation failed: {}", failure.trim());
         return Err(rejection(failure));
     }
     Ok(())

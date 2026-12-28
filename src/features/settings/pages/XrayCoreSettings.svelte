@@ -4,6 +4,7 @@
 	import { coreUpdate } from '../../../lib/services/coreUpdate';
 	import { t } from '../../../lib/i18n';
 	import ActionCard from '../ui/ActionCard.svelte';
+	import SettingHint from '../ui/SettingHint.svelte';
 
 	const updateState = coreUpdate.state;
 
@@ -42,4 +43,9 @@
 	disabled={!runtime.isTauri ||
 		['checking', 'installing'].includes($updateState.status)}
 	success={$updateState.status === 'latest'}
+	primary={$updateState.status === 'available'}
+	error={Boolean($updateState.error)}
 />
+{#if $updateState.error}
+	<SettingHint text={t('errors.' + $updateState.error)} alert />
+{/if}

@@ -190,6 +190,10 @@
 			opacity 260ms ease 140ms,
 			filter 260ms ease 140ms;
 	}
+	:global(:root[data-platform='android']) .picker-search > *,
+	:global(:root[data-platform='android']) .picker-search.search-open > * {
+		filter: none;
+	}
 	.search-icon {
 		width: 28px;
 		height: 28px;

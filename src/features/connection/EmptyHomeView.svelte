@@ -5,12 +5,31 @@
 	import { catalog } from '../../lib/services';
 	import { errorCode } from '../../lib/services/errors';
 	import { t } from '../../lib/i18n';
+	import {
+		buildSubscriptionSource,
+		parseSubscriptionInput,
+	} from '../../lib/utils/subscriptionSource';
 
 	let editing = $state(false);
 	let source = $state('');
+	let prefix = $state('');
+	let explicitPrefix = $state(false);
 	let busy = $state(false);
 	let error = $state('');
 	let input = $state<HTMLInputElement | null>(null);
+
+	function applySource(raw: string, resetPrefix = false) {
+		const parsed = parseSubscriptionInput(
+			raw,
+			resetPrefix ? '' : prefix,
+			resetPrefix ? false : explicitPrefix,
+			'',
+		);
+		prefix = parsed.prefix;
+		source = parsed.value;
+		explicitPrefix = parsed.explicitPrefix;
+		error = '';
+	}
 
 	async function open() {
 		editing = true;
@@ -23,7 +42,7 @@
 		if (busy) return;
 		try {
 			const text = (await navigator.clipboard.readText()).trim();
-			if (text) source = text;
+			if (text) applySource(text, true);
 		} catch {
 			// Leave manual entry available when clipboard access is denied.
 		}
@@ -34,15 +53,19 @@
 		if (busy) return;
 		editing = false;
 		source = '';
+		prefix = '';
+		explicitPrefix = false;
 		error = '';
 	}
 
 	async function submit() {
-		if (busy || !source.trim()) return;
+		if (busy) return;
+		const cleanSource = buildSubscriptionSource(source, prefix, explicitPrefix);
+		if (!cleanSource) return;
 		busy = true;
 		error = '';
 		try {
-			await catalog.importSubscription(source.trim());
+			await catalog.importSubscription(cleanSource);
 		} catch (cause) {
 			error = t('errors.' + errorCode(cause));
 			input?.focus();
@@ -58,6 +81,9 @@
 		} else if (event.key === 'Escape') {
 			event.preventDefault();
 			close();
+		} else if (event.key === 'Backspace' && !source && prefix) {
+			prefix = '';
+			explicitPrefix = false;
 		}
 	}
 </script>
@@ -67,7 +93,7 @@
 		class="profile-control"
 		class:editing
 		class:busy
-		class:filled={!!source.trim()}
+		class:filled={!!source.trim() || !!prefix}
 	>
 		<button
 			class="add-profile-btn"
@@ -95,19 +121,23 @@
 			>
 				<img src={pasteIcon} alt="" width="34" height="34" />
 			</button>
-			<input
-				bind:this={input}
-				bind:value={source}
-				onkeydown={handleKeydown}
-				type="url"
-				inputmode="url"
-				autocomplete="off"
-				spellcheck="false"
-				disabled={busy}
-				tabindex={editing ? 0 : -1}
-				aria-label={t('subscriptions.domainLink')}
-				placeholder={t('subscriptions.addLink')}
-			/>
+			<div class="input-wrap">
+				{#if prefix}<span class="input-prefix">{prefix}</span>{/if}
+				<input
+					bind:this={input}
+					bind:value={source}
+					oninput={() => applySource(source)}
+					onkeydown={handleKeydown}
+					type="text"
+					inputmode="url"
+					autocomplete="off"
+					spellcheck="false"
+					disabled={busy}
+					tabindex={editing ? 0 : -1}
+					aria-label={t('subscriptions.domainLink')}
+					placeholder={prefix ? '' : t('subscriptions.addLink')}
+				/>
+			</div>
 			<button
 				class="submit-link"
 				type="button"
@@ -278,7 +308,26 @@
 		animation: importing 900ms ease-in-out infinite alternate;
 	}
 
+	.input-wrap {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+		flex: 1;
+		min-width: 0;
+		height: 100%;
+	}
+
+	.input-prefix {
+		flex-shrink: 0;
+		color: rgba(255, 255, 255, 0.4);
+		font-family: var(--font-family-base);
+		font-size: 18px;
+		letter-spacing: -0.04em;
+		user-select: none;
+	}
+
 	.source-editor input {
+		flex: 1;
 		min-width: 0;
 		width: 100%;
 		height: 100%;

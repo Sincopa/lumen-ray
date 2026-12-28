@@ -72,7 +72,8 @@ fn archive_name() -> Result<&'static str> {
 fn client() -> Result<reqwest::Client> {
     reqwest::Client::builder()
         .https_only(true)
-        .timeout(Duration::from_secs(90))
+        .connect_timeout(Duration::from_secs(15))
+        .read_timeout(Duration::from_secs(30))
         .user_agent("Lumen-core-updater/0.1")
         .redirect(reqwest::redirect::Policy::limited(5))
         .build()

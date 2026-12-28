@@ -9,6 +9,10 @@
 	import checkIcon from '../../assets/icons/check-dark.svg';
 	import chevronIcon from '../../assets/icons/chevron-down-thin.svg';
 	import { reveal } from '../../lib/motion';
+	import {
+		buildSubscriptionSource,
+		parseSubscriptionInput,
+	} from '../../lib/utils/subscriptionSource';
 
 	interface Props {
 		onClose: () => void;
@@ -18,45 +22,47 @@
 
 	let { onClose, onSuccess, initialSource = '' }: Props = $props();
 
+	const DEFAULT_PREFIX = 'https://';
+
 	let name = $state('');
 	let source = $state('');
+	let prefix = $state(DEFAULT_PREFIX);
+	let explicitPrefix = $state(false);
 	let advanced = $state(false);
 
-	const stripHttps = (value: string) => value.replace(/^\s*https:\/\//i, '');
+	function applySource(raw: string, resetPrefix = false) {
+		const parsed = parseSubscriptionInput(
+			raw,
+			resetPrefix ? DEFAULT_PREFIX : prefix,
+			resetPrefix ? false : explicitPrefix,
+			DEFAULT_PREFIX,
+		);
+		prefix = parsed.prefix;
+		source = parsed.value;
+		explicitPrefix = parsed.explicitPrefix;
+	}
 
 	$effect(() => {
 		if (!initialSource) return;
-		source = stripHttps(initialSource);
+		applySource(initialSource, true);
 	});
 	let error = $state('');
 	let busy = $state(false);
 
 	async function submit() {
 		if (busy) return;
-		let cleanSource = source
-			.trim()
-			.replace(/^\uFEFF/, '')
-			.replace(/^["'<]|["'>]$/g, '')
-			.trim();
+		const cleanSource = buildSubscriptionSource(source, prefix, explicitPrefix);
 		if (!cleanSource) {
 			error = t('errors.invalidSubscription');
 			return;
-		}
-		if (
-			!cleanSource.includes('://') &&
-			!cleanSource.startsWith('{') &&
-			!cleanSource.startsWith('[') &&
-			!cleanSource.includes('proxies:') &&
-			cleanSource.includes('.') &&
-			!/\s/.test(cleanSource)
-		) {
-			cleanSource = `https://${cleanSource}`;
 		}
 		busy = true;
 		error = '';
 		try {
 			await catalog.importSubscription(cleanSource, name.trim() || undefined);
 			source = '';
+			prefix = DEFAULT_PREFIX;
+			explicitPrefix = false;
 			name = '';
 			onSuccess?.();
 			onClose();
@@ -64,6 +70,13 @@
 			error = t('errors.' + errorCode(e));
 		} finally {
 			busy = false;
+		}
+	}
+
+	function handleFieldKeydown(e: KeyboardEvent) {
+		if (e.key === 'Backspace' && !source && prefix !== DEFAULT_PREFIX) {
+			prefix = DEFAULT_PREFIX;
+			explicitPrefix = false;
 		}
 	}
 
@@ -89,13 +102,14 @@
 		<DesignTextField
 			id="profile-domain-link"
 			label={t('subscriptions.profileLink')}
-			prefix="https://"
+			{prefix}
 			bind:value={source}
 			invalid={!!error}
 			oninput={() => {
-				source = stripHttps(source);
+				applySource(source);
 				error = '';
 			}}
+			onkeydown={handleFieldKeydown}
 		/>
 		{#if error}
 			<ErrorNotice text={error} onDismiss={() => (error = '')} />

@@ -1,60 +1,55 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { t } from '../../../lib/i18n';
-	import {
-		getGeoDatabaseInfo,
-		updateGeoDatabases,
-		type GeoDatabaseInfo,
-	} from '../../../lib/services/geoDatabase';
+	import { geoUpdate } from '../../../lib/services/geoDatabase';
 	import ActionCard from '../ui/ActionCard.svelte';
 	import SettingHint from '../ui/SettingHint.svelte';
 
-	let info = $state<GeoDatabaseInfo | null>(null);
-	let updating = $state(false);
-	let updateSuccess = $state(false);
-	let error = $state<string | null>(null);
+	const geoState = geoUpdate.state;
 
-	onMount(() => void loadInfo());
+	onMount(() => void geoUpdate.loadInfo());
 
-	async function loadInfo() {
-		try {
-			info = await getGeoDatabaseInfo();
-			if (!info.valid && info.error) {
-				error = info.error;
-			}
-		} catch {
-			error = 'GEO_DATA_MISSING';
+	function label(): string {
+		switch ($geoState.status) {
+			case 'checking':
+				return t('settings.checkingUpdates');
+			case 'downloading':
+				return t('settings.downloadingUpdate');
+			case 'available':
+				return t('settings.downloadUpdate', {
+					version: $geoState.latestVersion ?? '',
+				});
+			case 'latest':
+				return t('settings.latestVersionInstalled');
+			case 'error':
+				return t('common.retry');
+			default:
+				return $geoState.info && !$geoState.info.valid
+					? t('settings.updateDatabases')
+					: t('settings.checkUpdates');
 		}
 	}
 
-	async function handleUpdate() {
-		updating = true;
-		error = null;
-		updateSuccess = false;
-		try {
-			info = await updateGeoDatabases();
-			if (!info.valid && info.error) {
-				error = info.error;
-			} else {
-				updateSuccess = true;
-				setTimeout(() => {
-					updateSuccess = false;
-				}, 4000);
-			}
-		} catch (e) {
-			error = e instanceof Error ? e.message : 'GEO_DATA_MISSING';
-		} finally {
-			updating = false;
+	function handleAction() {
+		if (
+			$geoState.status === 'available' ||
+			($geoState.info && !$geoState.info.valid)
+		) {
+			void geoUpdate.install();
+		} else {
+			void geoUpdate.check();
 		}
 	}
 
 	function hintText(): string | undefined {
-		if (error) return t('errors.' + error) || t('settings.geoDataCorrupted');
-		if (info) {
-			const date = info.updatedAt
-				? ' · ' + new Date(info.updatedAt).toLocaleDateString()
+		if ($geoState.error) {
+			return t('errors.' + $geoState.error) || t('settings.geoDataCorrupted');
+		}
+		if ($geoState.info) {
+			const date = $geoState.info.updatedAt
+				? ' · ' + new Date($geoState.info.updatedAt).toLocaleDateString()
 				: '';
-			return `${info.source}${date}`;
+			return `${$geoState.info.source}${date}`;
 		}
 		return undefined;
 	}
@@ -62,15 +57,15 @@
 
 <ActionCard
 	label={t('settings.currentVersion')}
-	value={info?.version || '—'}
-	action={updating
-		? t('settings.downloadingUpdate')
-		: updateSuccess
-			? t('settings.latestVersionInstalled')
-			: t('settings.updateDatabases')}
-	onclick={handleUpdate}
-	disabled={updating}
-	success={updateSuccess}
-	error={Boolean(error || (info && !info.valid))}
+	value={$geoState.info?.version || '—'}
+	action={label()}
+	onclick={handleAction}
+	disabled={['checking', 'downloading'].includes($geoState.status)}
+	success={$geoState.status === 'latest'}
+	primary={$geoState.status === 'available'}
+	progress={$geoState.status === 'downloading'
+		? ($geoState.progress ?? 0)
+		: null}
+	error={Boolean($geoState.error || ($geoState.info && !$geoState.info.valid))}
 />
-<SettingHint text={hintText()} alert={Boolean(error)} />
+<SettingHint text={hintText()} alert={Boolean($geoState.error)} />

@@ -80,6 +80,7 @@ export function mergePreset(rules: readonly Rule[], presetId: string): Rule[] {
 			{ matcher: 'geosite', name: 'discord', serverId: targetServer },
 			{ matcher: 'geosite', name: 'telegram', serverId: targetServer },
 			{ matcher: 'geoip', name: 'telegram', serverId: targetServer },
+			{ matcher: 'geosite', name: 'category-ai-!cn', serverId: targetServer },
 		);
 	}
 	const customRules = rules.filter((rule) => rule.presetId !== presetId);
@@ -97,42 +98,51 @@ export function mergePreset(rules: readonly Rule[], presetId: string): Rule[] {
 
 export function orderedRules(rules: readonly Rule[]): Rule[] {
 	const key = (r: Rule): [number, number, string] => {
+		const preset = r.presetId;
 		const builtin = [
 			'russia-optimized',
 			'bypass-blocking',
 			'russia-direct',
-		].includes(r.presetId ?? '');
+		].includes(preset ?? '');
+		const broad = r.name === 'ru-blocked' || r.name === 'ru-blocked-community';
 		const vpnApplication =
 			r.matcher === 'application' &&
 			r.serverId !== 'direct' &&
 			r.serverId !== 'block';
 		const rank =
 			r.matcher === 'final'
-				? 9
-				: builtin && vpnApplication
-					? 1
-					: !builtin
-						? vpnApplication
-							? 7
-							: 0
-						: r.matcher === 'geoip' && r.name === 'private'
-							? 1
-							: r.matcher === 'geosite' && r.serverId === 'direct'
-								? 2
-								: r.matcher === 'geoip' && r.serverId === 'direct'
+				? 11
+				: !preset
+					? 0
+					: preset.startsWith('subscription:')
+						? 1
+						: preset === 'auto'
+							? 2
+							: !builtin
+								? 10
+								: vpnApplication ||
+									  (r.matcher === 'geoip' && r.name === 'private')
 									? 3
-									: r.matcher === 'geosite'
+									: r.matcher === 'geosite' && r.serverId === 'direct'
 										? 4
-										: r.serverId !== 'direct'
+										: r.matcher === 'geoip' && r.serverId === 'direct'
 											? 5
-											: 6;
-		const automatic = r.presetId === 'auto' ? 1 : 0;
-		return [rank, automatic, builtin ? r.id : ''];
+											: r.matcher === 'geosite'
+												? broad
+													? 7
+													: 6
+												: r.serverId !== 'direct'
+													? broad
+														? 9
+														: 8
+													: 10;
+		const presetFinal = r.matcher === 'final' && preset ? 1 : 0;
+		return [rank, presetFinal, builtin ? r.id : ''];
 	};
 	return [...rules].sort((a, b) => {
-		const [ar, aa, ai] = key(a),
-			[br, ba, bi] = key(b);
-		return ar - br || aa - ba || (ai < bi ? -1 : ai > bi ? 1 : 0);
+		const [ar, af, ai] = key(a),
+			[br, bf, bi] = key(b);
+		return ar - br || af - bf || (ai < bi ? -1 : ai > bi ? 1 : 0);
 	});
 }
 
@@ -316,7 +326,7 @@ export function validateSubscription(input: string): void {
 	try {
 		const url = new URL(urlCandidate);
 		if (
-			url.protocol === 'https:' &&
+			(url.protocol === 'https:' || url.protocol === 'http:') &&
 			url.hostname &&
 			!url.username &&
 			!url.password
@@ -734,7 +744,7 @@ export class CatalogService {
 		for (const [id, rule] of updates) {
 			if (!existingIds.has(id)) next.push(rule);
 		}
-		this.commit({ ...this.current, rules: next });
+		this.commit({ ...this.current, rules: orderedRules(next) });
 	}
 
 	removeRules(ids: Set<string>) {

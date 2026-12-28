@@ -230,11 +230,14 @@ pub fn parse_user_info(value: &str) -> Option<SubscriptionUserInfo> {
     found.then_some(info)
 }
 
+/// Redirects carry this label across origins. Keep device identifiers in
+/// the origin-scoped headers and use only build metadata here.
 pub fn build_user_agent() -> String {
     format!(
-        "Lumen/{} Clash/1.19 Xray/{}",
+        "Lumen/{}/{}/{}",
         env!("CARGO_PKG_VERSION"),
-        crate::xray::bundle::VERSION
+        crate::platform::device_identity::DEVICE_OS,
+        env!("LUMEN_BUILD_ID")
     )
 }
 
@@ -631,10 +634,18 @@ mod tests {
     }
 
     #[test]
-    fn user_agent_contains_actual_versions() {
+    fn user_agent_identifies_the_app_platform_and_build() {
         let ua = build_user_agent();
-        assert!(ua.starts_with(&format!("Lumen/{}", env!("CARGO_PKG_VERSION"))));
-        assert!(ua.contains(&format!("Xray/{}", crate::xray::bundle::VERSION)));
-        assert!(ua.contains("Clash/1.19"));
+        let mut parts = ua.split('/');
+        assert_eq!(parts.next(), Some("Lumen"));
+        assert_eq!(parts.next(), Some(env!("CARGO_PKG_VERSION")));
+        assert_eq!(
+            parts.next(),
+            Some(crate::platform::device_identity::DEVICE_OS)
+        );
+        let build = parts.next().unwrap();
+        assert_eq!(build.len(), 13);
+        assert!(build.bytes().all(|b| b.is_ascii_digit()));
+        assert_eq!(parts.next(), None);
     }
 }

@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { writable } from 'svelte/store';
 import { runtime } from '../runtime';
+import { isAndroid } from '../platform';
 
 export type ApplicationUpdateStatus =
 	'idle' | 'checking' | 'latest' | 'available' | 'downloading' | 'error';
@@ -44,7 +45,7 @@ function createApplicationUpdateController() {
 			return pendingCheck;
 		}
 		clearTimeout(retryTimer);
-		if (!runtime.isTauri) {
+		if (!runtime.isTauri || isAndroid) {
 			state.set({
 				status: 'latest',
 				currentVersion: __APP_VERSION__,
@@ -89,7 +90,7 @@ function createApplicationUpdateController() {
 
 	function install(): Promise<void> {
 		if (pendingInstall) return pendingInstall;
-		if (!runtime.isTauri) return Promise.resolve();
+		if (!runtime.isTauri || isAndroid) return Promise.resolve();
 		pendingInstall = (async () => {
 			await pendingCheck;
 			clearTimeout(retryTimer);

@@ -426,9 +426,10 @@
 		overflow-x: hidden;
 		isolation: isolate;
 		overflow-anchor: none;
+		will-change: scroll-position;
 		min-height: 0;
 		flex: 1;
-		padding-bottom: 96px;
+		padding-bottom: 120px;
 		scrollbar-width: none;
 		-ms-overflow-style: none;
 		display: flex;
@@ -442,6 +443,7 @@
 		padding-top: 16px;
 	}
 	.server-row {
+		contain: layout style;
 		transform-origin: top left;
 		width: 100%;
 		min-width: 0;

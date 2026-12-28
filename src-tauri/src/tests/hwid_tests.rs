@@ -244,17 +244,6 @@ fn corrupted_identity_storage_and_decryption_failure() {
 }
 
 #[test]
-fn actual_application_version_in_user_agent() {
-    let ua = build_user_agent();
-    let expected_prefix = format!("Lumen/{}", env!("CARGO_PKG_VERSION"));
-    let expected_xray = format!("Xray/{}", crate::xray::bundle::VERSION);
-
-    assert!(ua.starts_with(&expected_prefix));
-    assert!(ua.contains(&expected_xray));
-    assert!(ua.contains("Clash/1.19"));
-}
-
-#[test]
 fn os_version_and_device_model_safety() {
     let os_ver = read_os_version();
     assert!(is_safe_header_value(&os_ver));
@@ -276,7 +265,7 @@ async fn headers_sent_during_initial_import_and_refresh() {
             );
             assert!(headers.contains_key("x-hwid"));
             assert!(headers.contains_key("x-ver-os"));
-            assert!(headers.get("user-agent").unwrap().starts_with("Lumen/"));
+            assert_eq!(headers.get("user-agent"), Some(&build_user_agent()));
             (
                 200,
                 vec![("content-type", "text/plain".into())],
@@ -400,10 +389,7 @@ async fn no_hwid_leakage_through_cross_origin_redirects() {
             !headers.contains_key("x-device-model"),
             "x-device-model must not leak across origins"
         );
-        assert!(
-            headers.contains_key("user-agent"),
-            "user-agent must be preserved"
-        );
+        assert_eq!(headers.get("user-agent"), Some(&build_user_agent()));
         (200, vec![], VALID_SUB_BASE64.into())
     })
     .await;

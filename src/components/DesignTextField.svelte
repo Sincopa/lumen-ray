@@ -12,6 +12,7 @@
 		maxlength?: number;
 		spellcheck?: boolean;
 		oninput?: () => void;
+		onkeydown?: (event: KeyboardEvent) => void;
 		onpaste?: (event: ClipboardEvent) => void;
 	}
 
@@ -25,6 +26,7 @@
 		maxlength,
 		spellcheck = false,
 		oninput,
+		onkeydown,
 		onpaste,
 	}: Props = $props();
 
@@ -60,6 +62,7 @@
 				type="text"
 				bind:value
 				{oninput}
+				{onkeydown}
 				{onpaste}
 				onfocus={() => (focused = true)}
 				onblur={() => (focused = false)}

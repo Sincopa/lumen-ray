@@ -269,6 +269,7 @@ pub async fn mutate(state: &AppState, mutation: Mutation) -> Result<Value> {
                     next.rules.push(rule);
                 }
             }
+            next.rules = ordered_rules(&next.rules).into_iter().cloned().collect();
         }
         Mutation::RemoveRules { ids } => {
             super::auto_routing::remember_removed(&mut next, &ids);
@@ -693,49 +694,72 @@ pub fn generate_preset_rules(preset_id: &str, target_proxy: &str) -> Result<Vec<
             rule(Geosite, "discord", target_proxy),
             rule(Geosite, "telegram", target_proxy),
             rule(Geoip, "telegram", target_proxy),
+            rule(Geosite, "category-ai-!cn", target_proxy),
         ]);
     }
     Ok(ordered_rules(&rules).into_iter().cloned().collect())
 }
 
+const BUILTIN_PRESETS: &[&str] = &["russia-optimized", "bypass-blocking", "russia-direct"];
+
+fn is_builtin_preset(preset_id: Option<&str>) -> bool {
+    preset_id.is_some_and(|id| BUILTIN_PRESETS.contains(&id))
+}
+
+fn is_broad_preset_list(name: &str) -> bool {
+    matches!(name, "ru-blocked" | "ru-blocked-community")
+}
+
+/// Sort routing rules in evaluation order.
+///
+/// Manual rules always precede subscription-provided rules, automatic rules,
+/// and built-in presets, while preserving relative user order within each
+/// non-builtin tier. Within built-in presets, specific service lists precede
+/// broad catch-all blocklists (`ru-blocked`, `ru-blocked-community`) so
+/// per-service server overrides take effect.
 pub fn ordered_rules(rules: &[Rule]) -> Vec<&Rule> {
     use crate::storage::repository::RuleMatcher;
     let mut rows: Vec<_> = rules.iter().collect();
     rows.sort_by_key(|r| {
-        let builtin = matches!(
-            r.preset_id.as_deref(),
-            Some("russia-optimized" | "bypass-blocking" | "russia-direct")
-        );
-        let rank = if r.matcher == RuleMatcher::Final {
-            9
-        } else if builtin
-            && r.matcher == RuleMatcher::Application
-            && !["direct", "block"].contains(&r.server_id.as_str())
-        {
+        let preset = r.preset_id.as_deref();
+        let builtin = is_builtin_preset(preset);
+        let automatic = super::auto_routing::is_automatic(r);
+        let rank: u8 = if r.matcher == RuleMatcher::Final {
+            11
+        } else if preset.is_none() {
+            0
+        } else if preset.is_some_and(|id| id.starts_with("subscription:")) {
             1
+        } else if automatic {
+            2
         } else if !builtin {
-            if r.matcher == RuleMatcher::Application
-                && !["direct", "block"].contains(&r.server_id.as_str())
-            {
+            10
+        } else if (r.matcher == RuleMatcher::Application
+            && !matches!(r.server_id.as_str(), "direct" | "block"))
+            || (r.matcher == RuleMatcher::Geoip && r.name == "private")
+        {
+            3
+        } else if r.matcher == RuleMatcher::Geosite && r.server_id == "direct" {
+            4
+        } else if r.matcher == RuleMatcher::Geoip && r.server_id == "direct" {
+            5
+        } else if r.matcher == RuleMatcher::Geosite {
+            if is_broad_preset_list(&r.name) {
                 7
             } else {
-                0
+                6
             }
-        } else if r.matcher == RuleMatcher::Geoip && r.name == "private" {
-            1
-        } else if r.matcher == RuleMatcher::Geosite && r.server_id == "direct" {
-            2
-        } else if r.matcher == RuleMatcher::Geoip && r.server_id == "direct" {
-            3
-        } else if r.matcher == RuleMatcher::Geosite {
-            4
         } else if r.server_id != "direct" {
-            5
+            if is_broad_preset_list(&r.name) {
+                9
+            } else {
+                8
+            }
         } else {
-            6
+            10
         };
-        let automatic = super::auto_routing::is_automatic(r);
-        (rank, automatic, if builtin { r.id.as_str() } else { "" })
+        let preset_final = r.matcher == RuleMatcher::Final && preset.is_some();
+        (rank, preset_final, if builtin { r.id.as_str() } else { "" })
     });
     rows
 }
