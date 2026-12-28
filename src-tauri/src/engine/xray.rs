@@ -318,7 +318,7 @@ pub use backend::XrayBackend;
 
 #[cfg(any(windows, target_os = "macos"))]
 mod live;
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(all(windows, debug_assertions))]
 pub(crate) use live::run_live_routing_patch;
 #[cfg(any(windows, target_os = "macos"))]
 pub use live::{apply_live_rules, rollback_live_server_switch};
