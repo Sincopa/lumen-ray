@@ -107,17 +107,32 @@ pub fn monitor(state: Arc<AppState>, app: tauri::AppHandle) {
                                     let repo = state.repository.read().await;
                                     (repo.settings.clone(), repo.routing_mode == "rules")
                                 };
+                                if !settings.connection_check {
+                                    #[cfg(windows)]
+                                    if is_tun
+                                        && crate::platform::network::verify_tunnel_routes().is_err()
+                                        && last_reassert.is_none_or(|at| at.elapsed() >= Duration::from_secs(30))
+                                    {
+                                        last_reassert = Some(Instant::now());
+                                        let _ = reassert_routes(&state, active_generation).await;
+                                    }
+                                    unhealthy = 0;
+                                    failing_since = None;
+                                    degraded = false;
+                                    network_dirty = false;
+                                    continue;
+                                }
                                 #[cfg(any(windows, target_os = "macos"))]
                                 let offline = crate::platform::network_watch::physical_fingerprint().is_none();
                                 #[cfg(not(any(windows, target_os = "macos")))]
                                 let offline = false;
                                 #[allow(unused_mut)]
-                                let mut probe = super::health::probe(proxy_port, is_tun).await;
+                                let mut probe = super::health::probe(proxy_port, is_tun, Some(settings.ping_url.as_str())).await;
                                 #[cfg(windows)]
                                 if is_tun && probe.routes.is_err() && last_reassert.is_none_or(|at| at.elapsed() >= Duration::from_secs(30)) {
                                     last_reassert = Some(Instant::now());
                                     if reassert_routes(&state, active_generation).await {
-                                        probe = super::health::probe(proxy_port, is_tun).await;
+                                        probe = super::health::probe(proxy_port, is_tun, Some(settings.ping_url.as_str())).await;
                                     }
                                 }
                                 let verdict = super::health::classify(probe.routes.is_ok(), probe.proxy.is_ok(), probe.system.is_ok(), rules_mode);

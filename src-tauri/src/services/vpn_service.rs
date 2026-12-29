@@ -419,15 +419,26 @@ async fn connect_session_with_repository(
     }
     let mut verified_ip = None;
     if result.is_ok() {
-        let mut shutdown = state.shutdown.subscribe();
-        let verification = tokio::select! {
-            result = super::health::verify(proxy_port, is_tun) => result,
-            _ = superseded(state, generation) => Err(cancelled()),
-            _ = shutdown.wait_for(|stopping| *stopping) => Err(cancelled()),
-        };
-        match verification {
-            Ok(ip) => verified_ip = ip,
-            Err(error) => result = Err(error),
+        if repo.settings.connection_check {
+            let mut shutdown = state.shutdown.subscribe();
+            let rules_mode = repo.routing_mode == "rules";
+            let ping_url = Some(repo.settings.ping_url.as_str());
+            let verification = tokio::select! {
+                result = super::health::verify(proxy_port, is_tun, rules_mode, ping_url) => result,
+                _ = superseded(state, generation) => Err(cancelled()),
+                _ = shutdown.wait_for(|stopping| *stopping) => Err(cancelled()),
+            };
+            match verification {
+                Ok(ip) => verified_ip = ip,
+                Err(error) => result = Err(error),
+            }
+        } else {
+            #[cfg(windows)]
+            if is_tun {
+                if let Err(error) = crate::platform::network::verify_tunnel_routes() {
+                    result = Err(error);
+                }
+            }
         }
     }
     if state.connection_generation.load(Ordering::Acquire) != generation {
@@ -490,10 +501,17 @@ async fn connect_session_with_repository(
             if let Some(ip) = verified_ip {
                 publish(state, app, connected(ip)).await;
             }
-            log::info!(
-                "VPN timing: connection verified {} ms",
-                session_at.elapsed().as_millis()
-            );
+            if repo.settings.connection_check {
+                log::info!(
+                    "VPN timing: connection verified {} ms",
+                    session_at.elapsed().as_millis()
+                );
+            } else {
+                log::info!(
+                    "VPN timing: connection ready {} ms (connection check disabled)",
+                    session_at.elapsed().as_millis()
+                );
+            }
             Ok(())
         }
         Err(error) => {

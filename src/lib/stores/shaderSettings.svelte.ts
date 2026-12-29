@@ -59,7 +59,6 @@ export const SHADER_PRESETS: ShaderPreset[] = [
 const STORAGE_KEY = 'lumen_shader_settings';
 
 class ShaderSettingsManager {
-	enabled = $state(true);
 	tooltipsEnabled = $state(true);
 	idleColorA = $state<string>('#4d4d4d');
 	idleColorB = $state<string>('#a8a8a8');
@@ -84,8 +83,6 @@ class ShaderSettingsManager {
 					localStorage.getItem('misc_shader_settings');
 				if (saved) {
 					const parsed = JSON.parse(saved);
-					if (typeof parsed.enabled === 'boolean')
-						this.enabled = parsed.enabled;
 					if (typeof parsed.tooltipsEnabled === 'boolean')
 						this.tooltipsEnabled = parsed.tooltipsEnabled;
 					if (
@@ -151,7 +148,6 @@ class ShaderSettingsManager {
 				localStorage.setItem(
 					STORAGE_KEY,
 					JSON.stringify({
-						enabled: this.enabled,
 						tooltipsEnabled: this.tooltipsEnabled,
 						idleColorA: this.idleColorA,
 						idleColorB: this.idleColorB,
@@ -166,11 +162,6 @@ class ShaderSettingsManager {
 				console.error('Failed to save shader settings', e);
 			}
 		}
-	}
-
-	setEnabled(value: boolean) {
-		this.enabled = value;
-		this.persist();
 	}
 
 	setTooltipsEnabled(value: boolean) {
@@ -231,7 +222,6 @@ class ShaderSettingsManager {
 	}
 
 	reset() {
-		this.enabled = true;
 		this.idleColorA = '#4d4d4d';
 		this.idleColorB = '#a8a8a8';
 		this.applyPreset('monochrome');

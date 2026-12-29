@@ -272,14 +272,6 @@
 							showChevron
 							onclick={() => open('appIcon')}
 						/>
-						<SettingRow label={t('settings.animation')}>
-							<ToggleSwitch
-								mode="checkbox"
-								ariaLabel={t('settings.animation')}
-								checked={shaderSettings.enabled}
-								onchange={(val) => shaderSettings.setEnabled(val)}
-							/>
-						</SettingRow>
 						{#if isDesktopWindow}
 							<SettingRow label={t('settings.tooltips')}>
 								<ToggleSwitch
@@ -424,18 +416,6 @@
 								onclick={() => open('routingMode')}
 							/>
 						{/if}
-						{#if supportsKillSwitch}
-							<SettingRow
-								label={t('settings.killSwitch')}
-								value={t(
-									$killSwitch.enabled
-										? 'settings.killSwitchOn'
-										: 'settings.killSwitchOff',
-								)}
-								showChevron
-								onclick={() => open('killSwitch')}
-							/>
-						{/if}
 						<SettingRow label={t('settings.autoReconnect')}>
 							<ToggleSwitch
 								mode="checkbox"
@@ -524,10 +504,34 @@
 					/>
 				</section>
 
-				{#if supportsSystemProxy}
-					<section class="settings-section">
-						<h2 class="section-title">{t('settings.autoRoutingSection')}</h2>
-						<div class="settings-group">
+				<section class="settings-section">
+					<h2 class="section-title">{t('settings.experimentalSection')}</h2>
+					<div class="settings-group">
+						<SettingRow label={t('settings.connectionCheck')}>
+							<ToggleSwitch
+								mode="checkbox"
+								disabled={!runtime.isTauri}
+								ariaLabel={t('settings.connectionCheck')}
+								checked={runtime.isTauri
+									? ($nativeSettings.connectionCheck ?? false)
+									: false}
+								onchange={(value) =>
+									updateNativeSettings({ connectionCheck: value })}
+							/>
+						</SettingRow>
+						{#if supportsKillSwitch}
+							<SettingRow
+								label={t('settings.killSwitch')}
+								value={t(
+									$killSwitch.enabled
+										? 'settings.killSwitchOn'
+										: 'settings.killSwitchOff',
+								)}
+								showChevron
+								onclick={() => open('killSwitch')}
+							/>
+						{/if}
+						{#if supportsSystemProxy}
 							<SettingRow label={t('settings.autoRouting')}>
 								<ToggleSwitch
 									mode="checkbox"
@@ -537,10 +541,12 @@
 									onchange={(val) => updateNativeSettings({ autoRouting: val })}
 								/>
 							</SettingRow>
-						</div>
+						{/if}
+					</div>
+					{#if supportsSystemProxy}
 						<SettingHint text={t('settings.autoRoutingHint')} />
-					</section>
-				{/if}
+					{/if}
+				</section>
 
 				<section class="settings-section">
 					<h2 class="section-title">{t('settings.shaderTitle')}</h2>

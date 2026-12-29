@@ -1,41 +1,81 @@
 use crate::domain::errors::{BackendError, Result};
 use std::time::Duration;
 
-const ENDPOINTS: [(&str, bool); 4] = [
-    ("https://api.ipify.org", false),
-    ("https://icanhazip.com", false),
-    ("https://cp.cloudflare.com/generate_204", true),
-    ("http://cp.cloudflare.com/generate_204", true),
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Expect {
+    Ip,
+    Empty204,
+    HttpsOk,
+}
+
+const ENDPOINTS: [(&str, Expect); 6] = [
+    ("https://api.ipify.org", Expect::Ip),
+    ("https://icanhazip.com", Expect::Ip),
+    ("https://cp.cloudflare.com/generate_204", Expect::Empty204),
+    ("http://cp.cloudflare.com/generate_204", Expect::Empty204),
+    ("https://www.google.com/generate_204", Expect::Empty204),
+    ("http://www.google.com/generate_204", Expect::Empty204),
 ];
 
-fn accepted(status: u16, body: &str, empty_expected: bool) -> bool {
-    if empty_expected {
-        status == 204 && body.trim().is_empty()
+fn custom_endpoint(ping_url: Option<&str>) -> Option<(String, Expect)> {
+    let url = ping_url?.trim();
+    if url.is_empty() || ENDPOINTS.iter().any(|(endpoint, _)| *endpoint == url) {
+        return None;
+    }
+    let parsed = url::Url::parse(url).ok()?;
+    parsed.host_str()?;
+    let expect = if url.ends_with("/generate_204") && matches!(parsed.scheme(), "http" | "https") {
+        Expect::Empty204
+    } else if parsed.scheme() == "https" {
+        Expect::HttpsOk
     } else {
-        status == 200 && body.trim().parse::<std::net::IpAddr>().is_ok()
+        return None;
+    };
+    Some((url.to_owned(), expect))
+}
+
+fn accepted(status: u16, body: &str, expect: Expect) -> bool {
+    match expect {
+        Expect::Empty204 => status == 204 && body.trim().is_empty(),
+        Expect::Ip => status == 200 && body.trim().parse::<std::net::IpAddr>().is_ok(),
+        Expect::HttpsOk => (200..=299).contains(&status),
     }
 }
 
-pub async fn check_client(client: &reqwest::Client) -> Result<Option<String>> {
-    check(client, true).await
+pub async fn check_client(client: &reqwest::Client, ping_url: Option<&str>) -> Result<Option<String>> {
+    check(client, true, ping_url).await
 }
 
 pub async fn resolve_ip(proxy_port: u16) -> Result<String> {
-    check(&client(Some(proxy_port))?, false)
+    check(&client(Some(proxy_port))?, false, None)
         .await?
         .ok_or_else(|| BackendError::new("IP_UNAVAILABLE", "Public address is unavailable"))
 }
 
-async fn check(client: &reqwest::Client, allow_empty: bool) -> Result<Option<String>> {
-    let mut requests = tokio::task::JoinSet::new();
-    for (endpoint, empty_expected) in ENDPOINTS {
-        if empty_expected && !allow_empty {
-            continue;
+async fn check(
+    client: &reqwest::Client,
+    allow_empty: bool,
+    ping_url: Option<&str>,
+) -> Result<Option<String>> {
+    let mut targets: Vec<(String, Expect)> = ENDPOINTS
+        .iter()
+        .filter(|(_, expect)| allow_empty || *expect == Expect::Ip)
+        .map(|(endpoint, expect)| ((*endpoint).to_owned(), *expect))
+        .collect();
+    if allow_empty {
+        if let Some(custom) = custom_endpoint(ping_url) {
+            targets.push(custom);
         }
+    }
+    let mut requests = tokio::task::JoinSet::new();
+    for (endpoint, expect) in targets {
         let client = client.clone();
         requests.spawn(async move {
-            let response = client.get(endpoint).send().await.ok()?;
+            let response = client.get(&endpoint).send().await.ok()?;
             let status = response.status().as_u16();
+            if expect == Expect::HttpsOk {
+                return accepted(status, "", expect).then_some(None);
+            }
             if response.content_length().is_some_and(|len| len > 256) {
                 return None;
             }
@@ -48,7 +88,7 @@ async fn check(client: &reqwest::Client, allow_empty: bool) -> Result<Option<Str
                 body.extend_from_slice(&chunk);
             }
             let body = std::str::from_utf8(&body).ok()?.trim();
-            accepted(status, body, empty_expected).then(|| {
+            accepted(status, body, expect).then(|| {
                 body.parse::<std::net::IpAddr>()
                     .ok()
                     .map(|ip| ip.to_string())
@@ -71,8 +111,8 @@ pub fn client(proxy_port: Option<u16>) -> Result<reqwest::Client> {
     let mut builder = reqwest::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(Duration::from_secs(3))
-        .timeout(Duration::from_secs(5));
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(8));
     if let Some(port) = proxy_port {
         builder =
             builder.proxy(crate::xray::probe::proxy(port).map_err(|_| BackendError::invalid())?);
@@ -86,21 +126,37 @@ fn requires_system_tun_check(tun: bool) -> bool {
     tun && !cfg!(target_os = "android")
 }
 
-pub async fn verify(proxy_port: u16, tun: bool) -> Result<Option<String>> {
+fn requires_verify_system_check(tun: bool, rules_mode: bool) -> bool {
+    requires_system_tun_check(tun) && !rules_mode
+}
+
+pub async fn verify(
+    proxy_port: u16,
+    tun: bool,
+    rules_mode: bool,
+    ping_url: Option<&str>,
+) -> Result<Option<String>> {
     let proxy = client(Some(proxy_port))?;
-    if !requires_system_tun_check(tun) {
-        return check_client(&proxy).await;
-    }
     #[cfg(windows)]
-    crate::platform::network::verify_tunnel_routes()?;
+    if tun {
+        crate::platform::network::verify_tunnel_routes()?;
+    }
+    if !requires_verify_system_check(tun, rules_mode) {
+        let ip = check_client(&proxy, ping_url).await?;
+        #[cfg(windows)]
+        if tun {
+            crate::platform::network::verify_tunnel_routes()?;
+        }
+        return Ok(ip);
+    }
     let system = client(None)?;
     let system_check = async {
-        match check_client(&system).await {
+        match check_client(&system, ping_url).await {
             Ok(ip) => Ok(ip),
             Err(_) => Err(system_path_error(&system).await),
         }
     };
-    let ip = required_paths(check_client(&proxy), system_check).await?;
+    let ip = required_paths(check_client(&proxy, ping_url), system_check).await?;
     #[cfg(windows)]
     crate::platform::network::verify_tunnel_routes()?;
     Ok(ip)
@@ -151,7 +207,7 @@ pub struct PathProbe {
     pub system: Result<Option<String>>,
 }
 
-pub async fn probe(proxy_port: u16, tun: bool) -> PathProbe {
+pub async fn probe(proxy_port: u16, tun: bool, ping_url: Option<&str>) -> PathProbe {
     #[cfg(windows)]
     let routes_before = if tun {
         crate::platform::network::verify_tunnel_routes()
@@ -162,7 +218,7 @@ pub async fn probe(proxy_port: u16, tun: bool) -> PathProbe {
     let routes_before: Result<()> = Ok(());
     let proxy = async {
         match client(Some(proxy_port)) {
-            Ok(proxy) => check_client(&proxy).await,
+            Ok(proxy) => check_client(&proxy, ping_url).await,
             Err(error) => Err(error),
         }
     };
@@ -171,7 +227,7 @@ pub async fn probe(proxy_port: u16, tun: bool) -> PathProbe {
             return Ok(None);
         }
         match client(None) {
-            Ok(system) => check_client(&system).await,
+            Ok(system) => check_client(&system, ping_url).await,
             Err(error) => Err(error),
         }
     };
@@ -204,7 +260,7 @@ pub enum Verdict {
 pub fn classify(routes_ok: bool, proxy_ok: bool, system_ok: bool, rules_mode: bool) -> Verdict {
     if !routes_ok {
         Verdict::Routes
-    } else if proxy_ok && system_ok {
+    } else if proxy_ok && (system_ok || rules_mode) {
         Verdict::Healthy
     } else if rules_mode && system_ok {
         Verdict::Upstream
@@ -303,12 +359,33 @@ mod tests {
     }
     #[test]
     fn rejects_captive_portals_redirects_and_malformed_ip() {
-        assert!(!accepted(200, "<html>login</html>", false));
-        assert!(!accepted(302, "", true));
-        assert!(!accepted(200, "", true));
-        assert!(accepted(204, "", true));
-        assert!(accepted(200, "2001:db8::1\n", false));
-        assert!(accepted(200, "192.0.2.1", false));
+        assert!(!accepted(200, "<html>login</html>", Expect::Ip));
+        assert!(!accepted(302, "", Expect::Empty204));
+        assert!(!accepted(200, "", Expect::Empty204));
+        assert!(accepted(204, "", Expect::Empty204));
+        assert!(accepted(200, "2001:db8::1\n", Expect::Ip));
+        assert!(accepted(200, "192.0.2.1", Expect::Ip));
+        assert!(accepted(200, "", Expect::HttpsOk));
+        assert!(!accepted(302, "", Expect::HttpsOk));
+        assert!(!accepted(403, "", Expect::HttpsOk));
+    }
+    #[test]
+    fn custom_endpoint_accepts_204_and_https_and_skips_duplicates_or_plain_http_pages() {
+        assert_eq!(
+            custom_endpoint(Some("http://www.google.com/generate_204")),
+            None
+        );
+        assert_eq!(
+            custom_endpoint(Some("http://example.org/generate_204")),
+            Some(("http://example.org/generate_204".into(), Expect::Empty204))
+        );
+        assert_eq!(
+            custom_endpoint(Some("https://example.org/health")),
+            Some(("https://example.org/health".into(), Expect::HttpsOk))
+        );
+        assert_eq!(custom_endpoint(Some("http://example.org/health")), None);
+        assert_eq!(custom_endpoint(Some("")), None);
+        assert_eq!(custom_endpoint(None), None);
     }
     #[test]
     fn only_a_broken_path_counts_toward_releasing_the_tunnel() {
@@ -316,7 +393,8 @@ mod tests {
         assert_eq!(classify(true, true, true, false), Verdict::Healthy);
         assert_eq!(classify(true, false, true, true), Verdict::Upstream);
         assert_eq!(classify(true, false, true, false), Verdict::Broken);
-        assert_eq!(classify(true, true, false, true), Verdict::Broken);
+        assert_eq!(classify(true, true, false, true), Verdict::Healthy);
+        assert_eq!(classify(true, true, false, false), Verdict::Broken);
         assert_eq!(classify(true, false, false, true), Verdict::Broken);
         assert_eq!(classify(false, true, true, true), Verdict::Routes);
     }
@@ -334,10 +412,15 @@ mod tests {
         assert!(retryable("SERVER_UNREACHABLE"));
     }
     #[test]
-    fn android_skips_system_tun_path_check() {
+    fn android_and_rules_mode_skip_system_tun_verify() {
         assert!(!requires_system_tun_check(false));
         assert_eq!(
             requires_system_tun_check(true),
+            !cfg!(target_os = "android")
+        );
+        assert!(!requires_verify_system_check(true, true));
+        assert_eq!(
+            requires_verify_system_check(true, false),
             !cfg!(target_os = "android")
         );
     }

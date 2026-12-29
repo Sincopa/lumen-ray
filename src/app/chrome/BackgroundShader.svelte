@@ -17,7 +17,6 @@
 		null,
 	);
 	$effect(() => {
-		void shaderSettings.enabled;
 		void shaderSettings.exposure;
 		void shaderSettings.idleColorA;
 		void shaderSettings.idleColorB;
@@ -33,17 +32,9 @@
 	});
 </script>
 
-<canvas
-	bind:this={canvas}
-	class="shader-canvas"
-	class:disabled={!shaderSettings.enabled}
-	aria-hidden="true"
-></canvas>
+<canvas bind:this={canvas} class="shader-canvas" aria-hidden="true"></canvas>
 
 <style>
-	.shader-canvas.disabled {
-		visibility: hidden;
-	}
 	.shader-canvas {
 		position: absolute;
 		inset: 0;

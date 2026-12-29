@@ -209,15 +209,7 @@ export function createBackgroundRenderer(
 
 	function render(now: number) {
 		frameId = 0;
-		if (
-			!running ||
-			suspended ||
-			lost ||
-			!gl ||
-			!program ||
-			document.hidden ||
-			!shaderSettings.enabled
-		)
+		if (!running || suspended || lost || !gl || !program || document.hidden)
 			return;
 		if (!isAndroid && now - lastFrame < 1000 / MAX_FPS - 4 && !reducedMotion) {
 			frameId = requestAnimationFrame(render);
@@ -283,13 +275,7 @@ export function createBackgroundRenderer(
 		cancelAnimationFrame(frameId);
 		lastTime = 0;
 		lastFrame = 0;
-		if (
-			mounted &&
-			!suspended &&
-			!document.hidden &&
-			shaderSettings.enabled &&
-			!lost
-		)
+		if (mounted && !suspended && !document.hidden && !lost)
 			frameId = requestAnimationFrame(render);
 	}
 
@@ -305,7 +291,6 @@ export function createBackgroundRenderer(
 			colorMix = target;
 			transitionElapsed = config.transition;
 		}
-		if (!shaderSettings.enabled) setBackdropTone('dark');
 		resume();
 	}
 

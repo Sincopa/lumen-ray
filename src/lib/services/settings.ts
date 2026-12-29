@@ -23,6 +23,7 @@ export interface NativeSettings {
 	updateIntervalHours: number;
 	pingUrl: string;
 	autoReconnect: boolean;
+	connectionCheck: boolean;
 	serverSelection: 'manual' | 'best';
 	pingPolicy: 'startup' | 'list' | 'manual';
 	notifyDisconnect: boolean;
@@ -53,6 +54,7 @@ const defaults: NativeSettings = {
 	updateIntervalHours: 1,
 	pingUrl: 'http://www.google.com/generate_204',
 	autoReconnect: true,
+	connectionCheck: false,
 	serverSelection: 'manual',
 	pingPolicy: 'startup',
 	notifyDisconnect: false,

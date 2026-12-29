@@ -204,6 +204,8 @@ pub struct Settings {
     pub ping_url: String,
     #[serde(default = "default_true")]
     pub auto_reconnect: bool,
+    #[serde(default)]
+    pub connection_check: bool,
     #[serde(default = "default_server_selection")]
     pub server_selection: String,
     #[serde(default = "default_ping_policy")]
@@ -241,6 +243,7 @@ impl Default for Settings {
             update_interval_hours: 1,
             ping_url: default_ping_url(),
             auto_reconnect: true,
+            connection_check: false,
             server_selection: default_server_selection(),
             ping_policy: default_ping_policy(),
             notify_disconnect: false,

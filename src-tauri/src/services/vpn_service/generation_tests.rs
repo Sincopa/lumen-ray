@@ -165,6 +165,16 @@ fn a_newer_request_supersedes_a_ticket_taken_before_waiting() {
 }
 
 #[test]
+fn connection_check_defaults_off_for_new_and_legacy_settings() {
+    let defaults = crate::storage::repository::Settings::default();
+    assert!(!defaults.connection_check);
+    let mut value = serde_json::to_value(&defaults).unwrap();
+    value.as_object_mut().unwrap().remove("connectionCheck");
+    let legacy: crate::storage::repository::Settings = serde_json::from_value(value).unwrap();
+    assert!(!legacy.connection_check);
+}
+
+#[test]
 fn disconnect_cancels_pending_recovery_and_old_transaction_rollback() {
     let generation = std::sync::atomic::AtomicU64::new(0);
     let pending = begin_generation(&generation, None).unwrap();
